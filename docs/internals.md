@@ -19,7 +19,9 @@ Observed with Claude Code 2.1.354 on macOS, December 2026.
 
 | Part | Role | Knows about Claude Code |
 |---|---|---|
-| `Sources/ClaudeAdapterCore`, `Sources/handsup-claude-adapter` | reads Claude Code and writes files | yes |
+| `Sources/ClaudeAdapterCore` | reads Claude Code and writes files | yes |
+| `Sources/CodexAdapterCore` | reads [Codex](#codex) and writes files | no |
+| `Sources/EditorSupport`, `Sources/handsup-adapter` | VS Code windows and processes; the program that runs both adapters | |
 | `Sources/HandsUpCore` | the file formats ([state format](state-format.md)) | no |
 | `Sources/HandsUp` | the app, which displays the files | no |
 
@@ -58,6 +60,16 @@ cat ~/Library/Application\ Support/HandsUp/usage/*.json
 **Check.** `cat ~/.claude/sessions/*.json` while an agent runs.
 
 **Fix.** `ClaudeSession.swift` for renamed fields, `ClaudeAdapter.sessions()` for the filter or the location.
+
+## Codex
+
+**How.** `CodexAdapter.refresh()` runs with the Claude Code one. Conversations are listed only while a `codex app-server` started from a VS Code extension is running. It reads what is added to `~/.codex/sessions/**/*.jsonl` (or `$CODEX_HOME`). `task_started` means Working; `task_complete` and `turn_aborted` mean Done. Titles come from `~/.codex/session_index.jsonl`. A click brings the folder's window forward and opens `vscode://openai.chatgpt/local/<id>?windowId=<n>`. The process that runs a conversation, hence its VS Code and window, comes from the `process_uuid` column of `~/.codex/logs_2.sqlite`.
+
+Codex keeps no list of open conversations: a finished one leaves after 2 hours, and a working one after 1 hour without anything written. Approvals and questions are not in the logs as far as we know, so they show as Working.
+
+**Relies on** (all undocumented, observed with extension 26.1218): the `session_meta` line (`id`, `cwd`, `originator` = `codex_vscode`, `thread_source` = `user`), these event names, `thread_name` in the index, the `logs` table of that database, the path of the program (`/extensions/openai.chatgpt-…/codex`) and the route of the link.
+
+**Fix.** `CodexAdapter.swift` and the test `followsCodexConversations`.
 
 ## States
 
@@ -166,7 +178,7 @@ The hook checks that the program listening is the `HandsUp` next to it. This doe
 
 Ignored by the hook: `ExitPlanMode`, subagents (`agent_id`), and requests over 32 KB. A long content scrolls.
 
-An answer given in VS Code is not reported to the hook. The app removes the buttons when the agent no longer waits for you (`Approvals.swift`), or when the hook goes away.
+An answer given in VS Code is not reported to the hook. The app removes the buttons when the agent no longer waits for you (`Approvals.swift`), or when the hook goes away. When it removes them, it closes the connection, so the hook stops waiting.
 
 **Relies on:**
 

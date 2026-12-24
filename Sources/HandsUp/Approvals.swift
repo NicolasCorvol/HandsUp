@@ -27,7 +27,10 @@ struct Approvals: Equatable {
     mutating func remove(_ id: Int32) { pending.removeAll { $0.id == id } }
 
     /// Forgets what was answered elsewhere: the agent no longer waits for you.
-    mutating func update(_ agents: [AgentRecord], now: Date) {
+    /// Returns the connections of what was forgotten.
+    @discardableResult
+    mutating func update(_ agents: [AgentRecord], now: Date) -> [Int32] {
+        let before = pending.map(\.id)
         let waiting = Set(agents.filter(\.state.needsYou).map(\.key))
         pending = pending.compactMap { approval in
             var approval = approval
@@ -38,6 +41,8 @@ struct Approvals: Equatable {
             }
             return approval
         }
+        let kept = Set(pending.map(\.id))
+        return before.filter { !kept.contains($0) }
     }
 }
 
@@ -78,6 +83,13 @@ final class ApprovalServer {
             }
         }
         close(connection)
+    }
+
+    /// Lets a hook go without an answer: the request is then only in Claude Code's own dialog. A
+    /// hook never waits for buttons that are no longer shown.
+    func release(_ connection: Int32) {
+        guard open.remove(connection) != nil else { return }
+        shutdown(connection, SHUT_WR)
     }
 
     func answer(_ connection: Int32, _ decision: ApprovalDecision) {

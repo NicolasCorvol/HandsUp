@@ -57,9 +57,10 @@ final class AgentStore: ObservableObject {
                                     uniquingKeysWith: { first, _ in first })
         let late = reminders(latest, now: Date())
         var asked = approvals
-        asked.update(latest, now: Date())
+        let dropped = asked.update(latest, now: Date())
         guard latest != agents || used != limits || checkedOut != branches || late != overdue || asked != approvals else { return }
         approvals = asked
+        dropped.forEach(server.release)
         agents = latest
         limits = used
         branches = checkedOut
@@ -76,6 +77,8 @@ final class AgentStore: ObservableObject {
     /// Stops the agent's process, after asking when that would interrupt something. Its row goes away
     /// with the process.
     func end(_ agent: AgentRecord) {
+        // Noted before the question: the process may leave while it is on screen.
+        guard let started = agent.pid.flatMap(ProcessProbe.started) else { return }
         if agent.state != .done, agent.state != .idle {
             let alert = NSAlert()
             alert.messageText = "End this session?"
@@ -85,17 +88,18 @@ final class AgentStore: ObservableObject {
             NSApp.activate(ignoringOtherApps: true)
             guard alert.runModal() == .alertFirstButtonReturn else { return }
         }
-        Self.stop(agent)
+        Self.stop(agent, started: started)
     }
 
     /// First an interrupt, on which Claude Code leaves without error, so that the editor reports
     /// none; then, if the process is still there, a request to terminate. Never a group of
     /// processes, nor the app itself.
-    static func stop(_ agent: AgentRecord, patience: TimeInterval = 3) {
-        guard let pid = agent.pid, pid > 1, pid != getpid() else { return }
+    static func stop(_ agent: AgentRecord, started: Double? = nil, patience: TimeInterval = 3) {
+        guard let pid = agent.pid, pid > 1, pid != getpid(),
+              let born = started ?? ProcessProbe.started(pid), ProcessProbe.started(pid) == born else { return }
         kill(pid, SIGINT)
         DispatchQueue.global().asyncAfter(deadline: .now() + patience) {
-            if ProcessProbe.isAlive(pid) { kill(pid, SIGTERM) }
+            if ProcessProbe.started(pid) == born { kill(pid, SIGTERM) }
         }
     }
 

@@ -7,13 +7,17 @@ let package = Package(
     targets: [
         // The state format and character images. Knows nothing about any agent harness.
         .target(name: "HandsUpCore"),
-        // Everything specific to Claude Code and VS Code.
-        .target(name: "ClaudeAdapterCore", dependencies: ["HandsUpCore"]),
-        .executableTarget(name: "handsup-claude-adapter", dependencies: ["ClaudeAdapterCore"]),
+        // Questions about VS Code and running processes, for the adapters.
+        .target(name: "EditorSupport"),
+        // Everything specific to Claude Code.
+        .target(name: "ClaudeAdapterCore", dependencies: ["HandsUpCore", "EditorSupport"]),
+        // Everything specific to Codex.
+        .target(name: "CodexAdapterCore", dependencies: ["HandsUpCore", "EditorSupport"]),
+        .executableTarget(name: "handsup-adapter", dependencies: ["ClaudeAdapterCore", "CodexAdapterCore"]),
         .executableTarget(name: "handsup-approval-hook", dependencies: ["ClaudeAdapterCore"]),
         // The menu bar app. Must not depend on ClaudeAdapterCore.
         .executableTarget(name: "HandsUp", dependencies: ["HandsUpCore"]),
-        .testTarget(name: "HandsUpTests", dependencies: ["HandsUp", "HandsUpCore", "ClaudeAdapterCore"]),
+        .testTarget(name: "HandsUpTests", dependencies: ["HandsUp", "HandsUpCore", "EditorSupport", "ClaudeAdapterCore", "CodexAdapterCore"]),
     ],
     swiftLanguageModes: [.v5]
 )

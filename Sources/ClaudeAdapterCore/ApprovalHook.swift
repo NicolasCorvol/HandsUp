@@ -1,3 +1,4 @@
+import EditorSupport
 import Foundation
 import HandsUpCore
 

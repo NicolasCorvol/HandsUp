@@ -382,6 +382,7 @@ private struct TitleField: View {
     var preferences: AgentPreferences
     var close: () -> Void
     @State private var text = ""
+    @State private var cancelled = false
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -393,11 +394,16 @@ private struct TitleField: View {
                 DispatchQueue.main.async { focused = true }
             }
             .onSubmit(save)
-            .onExitCommand(perform: close)
+            // Closing takes the keyboard away, which would otherwise save.
+            .onExitCommand {
+                cancelled = true
+                close()
+            }
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in save() }
     }
 
     private func save() {
+        guard !cancelled else { return }
         preferences.rename(agent, to: text)
         close()
     }

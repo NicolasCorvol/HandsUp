@@ -1,13 +1,12 @@
 import Foundation
-import HandsUpCore
 
 /// VS Code builds that share the same link format and settings layout.
-struct Editor {
-    var bundleID: String
-    var scheme: String
+public struct Editor {
+    public var bundleID: String
+    public var scheme: String
     var supportFolder: String
 
-    static let known = [
+    public static let known = [
         Editor(bundleID: "com.microsoft.VSCode", scheme: "vscode", supportFolder: "Code"),
         Editor(bundleID: "com.microsoft.VSCodeInsiders", scheme: "vscode-insiders", supportFolder: "Code - Insiders"),
     ]
@@ -15,7 +14,7 @@ struct Editor {
 
 /// Finds which open window holds a folder, from VS Code's own list of open windows. Only something
 /// that is already open is returned: opening anything else would create a new window.
-struct EditorWindows {
+public struct EditorWindows {
     struct Storage: Decodable {
         struct State: Decodable {
             var lastActiveWindow: Window?
@@ -36,14 +35,14 @@ struct EditorWindows {
 
     var storageURL: URL
 
-    init(editor: Editor) {
+    public init(editor: Editor) {
         storageURL = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/\(editor.supportFolder)/User/globalStorage/storage.json")
     }
 
-    init(storageURL: URL) { self.storageURL = storageURL }
+    public init(storageURL: URL) { self.storageURL = storageURL }
 
-    func openPath(containing cwd: String) -> String? {
+    public func openPath(containing cwd: String) -> String? {
         guard let data = try? Data(contentsOf: storageURL),
               let state = (try? JSONDecoder().decode(Storage.self, from: data))?.windowsState else { return nil }
         var best: (root: String, open: String)?

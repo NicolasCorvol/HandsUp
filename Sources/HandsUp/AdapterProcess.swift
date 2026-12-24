@@ -1,6 +1,6 @@
 import Foundation
 
-/// Runs the Claude Code adapter that ships next to the app's executable.
+/// Runs the adapters, one program that ships next to the app's executable.
 final class AdapterProcess {
     private var process: Process?
     private var stopping = false
@@ -8,7 +8,7 @@ final class AdapterProcess {
     func start() {
         guard let folder = Bundle.main.executableURL?.deletingLastPathComponent() else { return }
         let process = Process()
-        process.executableURL = folder.appendingPathComponent("handsup-claude-adapter")
+        process.executableURL = folder.appendingPathComponent("handsup-adapter")
         process.terminationHandler = { [weak self] _ in
             DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
                 guard let self, !self.stopping else { return }
@@ -19,7 +19,7 @@ final class AdapterProcess {
             try process.run()
             self.process = process
         } catch {
-            NSLog("HandsUp: could not start the Claude Code adapter: \(error.localizedDescription)")
+            NSLog("HandsUp: could not start the adapter: \(error.localizedDescription)")
         }
     }
 
