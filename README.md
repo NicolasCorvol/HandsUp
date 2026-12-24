@@ -9,6 +9,8 @@ A small floating window for macOS that shows what your Claude Code agents are do
 Needs macOS 14 or later and the Xcode Command Line Tools (`xcode-select --install`).
 
 ```sh
+git clone https://github.com/NicolasCorvol/HandsUp.git
+cd HandsUp
 scripts/build-app.sh
 open build/HandsUp.app
 ```
