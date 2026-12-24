@@ -64,7 +64,7 @@ public final class ClaudeAdapter {
         hosts = hosts.filter { pids.contains($0.key) }
     }
 
-    public var isWorking: Bool { written.values.contains { $0.state == .working } }
+    public var isWorking: Bool { written.values.contains(where: \.isActive) }
 
     /// The `claude` program behind one of the running sessions.
     public func runningExecutable() -> String? {
@@ -89,13 +89,24 @@ public final class ClaudeAdapter {
         let open = openSteps(for: session, host: host(of: session))
         // The folder open in the editor, when there is one, rather than a subfolder of it.
         let project = open?.first?.path.flatMap { $0.hasSuffix(".code-workspace") ? nil : $0 } ?? session.cwd
-        let state = session.agentStatus
-        let started = Date(timeIntervalSince1970: (session.startedAt ?? 0) / 1000)
+        var state = session.agentStatus
+        // While a background subagent runs, Claude Code stays busy although its agent has answered:
+        // only a report written during this busy period says so.
+        let from = state == .working ? changed : session.startedAt ?? 0
+        let report = state == .working || state == .done
+            ? tasks.report(of: session.sessionId, since: Date(timeIntervalSince1970: from / 1000)) : nil
+        var since = changed
+        var busy: Bool?
+        if state == .working, let report {
+            state = .done
+            since = report.date.timeIntervalSince1970 * 1000
+            busy = true
+        }
         return AgentRecord(source: Self.source, id: session.sessionId,
                            title: session.name.flatMap { $0.isEmpty ? nil : String($0.prefix(200)) } ?? folderName ?? "Claude Code",
                            folder: project, state: state,
-                           since: (changed / 1000).rounded(), pid: session.pid, open: open,
-                           background: state == .done ? tasks.count(of: session.sessionId, startedAt: started) : nil)
+                           since: (since / 1000).rounded(), pid: session.pid, open: open,
+                           background: report?.count, backgroundAgents: report?.agents, busy: busy)
     }
 
     func openSteps(for session: ClaudeSession, host: Host) -> [OpenStep]? {

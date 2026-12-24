@@ -228,13 +228,28 @@ func refusesAnythingButATerminalDevice(tty: String) {
         return try #require(output.load().first)
     }
 
-    let running = try stop(#"{"id":"1"},{"id":"2"}"#)
-    #expect(running.background == 2 && running.isAwaitingTasks && running.label == "Replied · 2 running")
+    let running = try stop(#"{"type":"shell"},{"type":"subagent"},{"type":"monitor"}"#)
+    #expect(running.background == 3 && running.isAwaitingTasks && running.label == "Replied · 1 agent · 2 tasks")
     var folding = Folding()
     folding.foldFinished([running])
     #expect(!folding.isFolded(running))
     // Left by an earlier process of the same conversation.
-    #expect(tasks.count(of: "abc", startedAt: Date() + 60) == nil)
+    #expect(tasks.report(of: "abc", since: Date() + 60) == nil)
+    // A background subagent keeps the session busy after the answer.
+    func session(_ status: String, at time: Date) throws -> AgentRecord {
+        try Data(#"{"pid":\#(getpid()),"sessionId":"abc","status":"\#(status)","startedAt":1000,"statusUpdatedAt":\#(Int(time.timeIntervalSince1970 * 1000))}"#.utf8)
+            .write(to: root.appendingPathComponent("1.json"))
+        adapter.refresh()
+        return try #require(output.load().first)
+    }
+    let replied = try session("busy", at: Date() - 60)
+    #expect(replied.isAwaitingTasks && replied.isActive && replied.background == 3 && replied.backgroundAgents == 1)
+    // A busy period that began after the answer, then the agent woken within the same one.
+    #expect(try session("busy", at: Date() + 60).state == .working)
+    tasks.record(Data(#"{"hook_event_name":"UserPromptSubmit","session_id":"abc"}"#.utf8))
+    #expect(try session("busy", at: Date() - 60).state == .working)
+    try Data(#"{"pid":\#(getpid()),"sessionId":"abc","status":"idle","promptedAt":1,"startedAt":1000}"#.utf8)
+        .write(to: root.appendingPathComponent("1.json"))
 
     let done = try stop("")
     #expect(done.background == nil && done.label == "Done")

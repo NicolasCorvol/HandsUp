@@ -2,11 +2,15 @@ import Foundation
 import HandsUpCore
 
 /// How many tasks of a session were still running when its agent last finished answering. Claude
-/// Code's Stop hook says so; the adapter reads it back. Only the number is kept.
+/// Code's Stop hook says so, and UserPromptSubmit that the agent has started again, also when a task
+/// wakes it. The adapter reads it back. Only two numbers are kept: all tasks, and the agents among them.
 public struct BackgroundTasks: Sendable {
     public static var defaultURL: URL {
         StateDirectory.supportURL.appendingPathComponent("background", isDirectory: true)
     }
+
+    /// The types of task that are an agent at work, which will come back with a result.
+    static let agentTypes: Set<String> = ["subagent", "workflow", "teammate", "cloud session"]
 
     let url: URL
 
@@ -16,29 +20,32 @@ public struct BackgroundTasks: Sendable {
         url.appendingPathComponent(StateDirectory.fileName(source: ClaudeAdapter.source, id: session))
     }
 
-    /// The input of the Stop hook. Without the list, as with another version, nothing is known.
+    /// The input of either hook. Without the list, as with another version, nothing is known.
     public func record(_ input: Data) {
         guard let object = try? JSONSerialization.jsonObject(with: input) as? [String: Any],
-              object["hook_event_name"] as? String == "Stop",
+              let event = object["hook_event_name"] as? String, event == "Stop" || event == "UserPromptSubmit",
               let session = object["session_id"] as? String else { return }
-        let count = (object["background_tasks"] as? [Any])?.count ?? 0
-        guard count > 0 else {
+        let tasks = event == "Stop" ? object["background_tasks"] as? [Any] ?? [] : []
+        guard !tasks.isEmpty else {
             try? FileManager.default.removeItem(at: file(session))
             return
         }
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true,
                                                  attributes: [.posixPermissions: 0o700])
-        try? Data(String(count).utf8).write(to: file(session), options: .atomic)
+        let agents = tasks.filter { Self.agentTypes.contains(($0 as? [String: Any])?["type"] as? String ?? "") }.count
+        try? Data("\(tasks.count) \(agents)".utf8).write(to: file(session), options: .atomic)
     }
 
-    /// Nil when there is none. A number written before this process started is about tasks that
-    /// ended with the previous one.
-    func count(of session: String, startedAt: Date) -> Int? {
+    /// Nil when there is none. A number written before `since` is about an earlier process, or an
+    /// earlier turn.
+    func report(of session: String, since: Date) -> (count: Int, agents: Int, date: Date)? {
         let file = file(session)
         guard let written = try? FileManager.default.attributesOfItem(atPath: file.path)[.modificationDate] as? Date,
-              written >= startedAt,
-              let text = try? String(contentsOf: file, encoding: .utf8), let count = Int(text), count > 0
+              written >= since,
+              let text = try? String(contentsOf: file, encoding: .utf8)
         else { return nil }
-        return count
+        let numbers = text.split(separator: " ").compactMap { Int($0) }
+        guard let count = numbers.first, count > 0 else { return nil }
+        return (count, numbers.count > 1 ? numbers[1] : 0, written)
     }
 }

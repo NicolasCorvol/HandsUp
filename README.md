@@ -19,7 +19,7 @@ The first click makes VS Code ask whether the Claude Code extension may open the
 
 Optional: `scripts/launch-with-claude.sh install` makes HandsUp open with Claude Code. It adds two hooks to your Claude Code settings; `uninstall` removes them.
 
-Recommended: `scripts/track-background-tasks.sh install` tells apart an agent that is **Done** from one that has **Replied** while tasks are still running in the background (one hand up). It adds a `Stop` hook to your Claude Code settings; `uninstall` removes it.
+Recommended: `scripts/track-background-tasks.sh install` tells apart an agent that is **Done** from one that has **Replied** while tasks are still running in the background (one hand up). It adds `Stop` and `UserPromptSubmit` hooks to your Claude Code settings; `uninstall` removes it.
 
 Optional: [answer permission requests and questions from HandsUp](#answering-from-handsup).
 

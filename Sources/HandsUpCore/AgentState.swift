@@ -53,9 +53,14 @@ public struct AgentRecord: Codable, Equatable, Identifiable, Sendable {
     public var open: [OpenStep]?
     /// Tasks still running in the background when `state` was entered.
     public var background: Int?
+    /// How many of those are agents.
+    public var backgroundAgents: Int?
+    /// The source is still at work although `state` is done, as with a background subagent.
+    public var busy: Bool?
 
     public init(source: String, id: String, title: String, folder: String?, state: AgentStatus,
-                since: Double, pid: Int32?, open: [OpenStep]?, background: Int? = nil) {
+                since: Double, pid: Int32?, open: [OpenStep]?, background: Int? = nil, backgroundAgents: Int? = nil,
+                busy: Bool? = nil) {
         self.version = Self.currentVersion
         self.source = source
         self.id = id
@@ -66,10 +71,15 @@ public struct AgentRecord: Codable, Equatable, Identifiable, Sendable {
         self.pid = pid
         self.open = open
         self.background = background
+        self.backgroundAgents = backgroundAgents
+        self.busy = busy
     }
 
     /// It has answered, but will come back when a task ends.
     public var isAwaitingTasks: Bool { state == .done && (background ?? 0) > 0 }
+
+    /// Something is running that the Mac should stay awake for.
+    public var isActive: Bool { state == .working || busy == true }
 
     /// Unique across sources.
     public var key: String { source + "/" + id }

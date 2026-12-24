@@ -32,7 +32,7 @@ The app starts the adapter and restarts it 5 seconds after it stops (`AdapterPro
 |---|---|
 | `agents/` | one file per agent |
 | `usage/` | one file per source, with its limits |
-| `background/` | the number of running tasks of a session, from the Stop hook |
+| `background/` | the numbers of running tasks and agents of a session, from the Stop hook |
 | `probe/` | empty; the folder from which the limits are asked |
 
 To see what the adapter produces:
@@ -86,7 +86,7 @@ Worth another look if Codex lets a hook answer while its own request is shown ([
 
 **Relies on** these exact strings (undocumented).
 
-**Tasks still running.** `scripts/track-background-tasks.sh install` adds a `Stop` hook which runs `handsup-stop-hook`, shipped in the app. It writes the length of `background_tasks` (documented hook input, seen with 2.1.358) to `background/<source>.<session>.json`, a bare number, and removes the file at zero. The adapter adds it to a Done agent, shown as Replied. The number only changes when the agent finishes answering: a task stopped without waking the agent stays counted until the next answer. Crons are not counted.
+**Tasks still running.** `scripts/track-background-tasks.sh install` adds `Stop` and `UserPromptSubmit` hooks which run `handsup-stop-hook`, shipped in the app. It writes the length of `background_tasks` (documented hook input, seen with 2.1.358) and how many of them have an agent's `type` (`BackgroundTasks.agentTypes`) to `background/<source>.<session>.json`, two bare numbers, and removes the file at zero. The adapter adds it to a Done agent, shown as Replied. While a background subagent runs, the session stays `busy`: a report written during that busy period also makes it Replied, and `UserPromptSubmit`, which fires when a task wakes the agent, removes it. The number only changes when the agent finishes answering: a task stopped without waking the agent stays counted until the next answer. Crons are not counted.
 
 **Known limits.** An interrupted agent is shown as Done. A new kind of approval in `waitingFor` would be shown as a question.
 

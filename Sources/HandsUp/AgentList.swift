@@ -464,7 +464,15 @@ private struct ColorMenu: View {
 }
 
 extension AgentRecord {
-    var label: String { isAwaitingTasks ? "Replied · \(background ?? 0) running" : state.label }
+    /// Such as "Replied · 1 agent · 2 tasks".
+    var label: String {
+        guard isAwaitingTasks else { return state.label }
+        let total = background ?? 0
+        let agents = min(max(backgroundAgents ?? 0, 0), total)
+        let parts = [(agents, "agent"), (total - agents, "task")].filter { $0.0 > 0 }
+            .map { "\($0.0) \($0.1)\($0.0 == 1 ? "" : "s")" }
+        return (["Replied"] + parts).joined(separator: " · ")
+    }
     var shortLabel: String { isAwaitingTasks ? label : state.shortLabel }
 
     /// "4 min" or "2 h 05". Nothing under a minute, or when there is nothing to time.

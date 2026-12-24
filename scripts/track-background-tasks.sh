@@ -16,4 +16,4 @@ if [ "$1" = install ] && [ ! -x "$hook" ]; then
     echo "Build the app first: scripts/build-app.sh" >&2; exit 1
 fi
 exec /usr/bin/python3 -I "$(dirname "$0")/claude-hooks.py" "$1" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" \
-    "'$hook' >/dev/null 2>&1 || true" '{"timeout": 5}' Stop
+    "'$hook' >/dev/null 2>&1 || true" '{"timeout": 5}' Stop UserPromptSubmit

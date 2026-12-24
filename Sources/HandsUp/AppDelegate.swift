@@ -46,7 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func updateKeepAwake() {
-        keepAwake.set(!UserDefaults.standard.bool(forKey: Self.sleepAllowedKey) && store.agents.contains { $0.state == .working })
+        keepAwake.set(!UserDefaults.standard.bool(forKey: Self.sleepAllowedKey) && store.agents.contains(where: \.isActive))
     }
 
     @objc private func togglePause() {
