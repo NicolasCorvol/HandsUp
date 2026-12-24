@@ -1,6 +1,6 @@
 # HandsUp
 
-A small floating window for macOS that shows what your Claude Code agents are doing. Tuck it away and work on something else: it comes back when an agent finishes or needs you. Click an agent to go to its conversation.
+A small floating window for macOS that shows what your Claude Code agents are doing **in VS Code**. Tuck it away and work on something else: it comes back when an agent finishes or needs you. Click an agent to go to its conversation.
 
 ![HandsUp, unfolded and tucked away](docs/screenshot.png)
 
