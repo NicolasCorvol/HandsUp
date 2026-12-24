@@ -330,3 +330,14 @@ private let question = Data(#"{"session_id":"abc","tool_name":"AskUserQuestion",
     #expect(ApprovalBox.height(request, expanded: false) == 20)
     #expect(ApprovalBox.height(request, expanded: true) == 264)
 }
+
+@Test func endingASessionStopsItsProcess() throws {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/bin/sleep")
+    process.arguments = ["30"]
+    try process.run()
+    AgentStore.stop(AgentRecord(source: "s", id: "a", title: "t", folder: nil, state: .done, since: 0,
+                                pid: process.processIdentifier, open: nil))
+    process.waitUntilExit()
+    #expect(process.terminationReason == .uncaughtSignal && process.terminationStatus == SIGINT)
+}

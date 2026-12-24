@@ -140,6 +140,10 @@ struct AgentList: View {
                                     preferences.toggleFold(agent)
                                     layout.renaming = agent.key
                                 }
+                                if agent.pid != nil {
+                                    Divider()
+                                    Button("End Session") { store.end(agent) }
+                                }
                             }
                     } else {
                         if let approval = store.approvals.of(agent) {
@@ -198,7 +202,8 @@ struct AgentList: View {
 
     private func row(_ agent: AgentRecord) -> some View {
         AgentRow(agent: agent, preferences: preferences, layout: layout, open: { store.open(agent) },
-                 foldFinished: { preferences.foldFinished(store.agents) })
+                 foldFinished: { preferences.foldFinished(store.agents) },
+                 end: { store.end(agent) })
             .frame(height: Self.rowHeight)
             // Over the row rather than inside it, so that it does not also open the conversation.
             .overlay(alignment: .topTrailing) {
@@ -255,6 +260,7 @@ private struct AgentRow: View {
     @ObservedObject var layout: PanelLayout
     var open: () -> Void
     var foldFinished: () -> Void
+    var end: () -> Void
     @State private var hovered = false
 
     var body: some View {
@@ -277,6 +283,10 @@ private struct AgentRow: View {
                 Menu("Colour") { ColorMenu(agent: agent, preferences: preferences) }
                 Menu("Character for the Whole Project") {
                     CreatureMenu(folder: agent.folder, preferences: preferences)
+                }
+                if agent.pid != nil {
+                    Divider()
+                    Button("End Session", action: end)
                 }
             }
         }

@@ -73,6 +73,32 @@ final class AgentStore: ObservableObject {
         onChange()
     }
 
+    /// Stops the agent's process, after asking when that would interrupt something. Its row goes away
+    /// with the process.
+    func end(_ agent: AgentRecord) {
+        if agent.state != .done, agent.state != .idle {
+            let alert = NSAlert()
+            alert.messageText = "End this session?"
+            alert.informativeText = "“\(agent.title)” has not finished. What it is doing will be interrupted."
+            alert.addButton(withTitle: "End Session")
+            alert.addButton(withTitle: "Cancel")
+            NSApp.activate(ignoringOtherApps: true)
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
+        Self.stop(agent)
+    }
+
+    /// First an interrupt, on which Claude Code leaves without error, so that the editor reports
+    /// none; then, if the process is still there, a request to terminate. Never a group of
+    /// processes, nor the app itself.
+    static func stop(_ agent: AgentRecord, patience: TimeInterval = 3) {
+        guard let pid = agent.pid, pid > 1, pid != getpid() else { return }
+        kill(pid, SIGINT)
+        DispatchQueue.global().asyncAfter(deadline: .now() + patience) {
+            if ProcessProbe.isAlive(pid) { kill(pid, SIGTERM) }
+        }
+    }
+
     func open(_ agent: AgentRecord) {
         run((agent.open ?? []).compactMap(OpenStepValidator.action))
     }
