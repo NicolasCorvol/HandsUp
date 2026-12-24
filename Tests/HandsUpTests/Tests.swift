@@ -248,3 +248,85 @@ func drawsSheet() throws {
     #expect(gitBranch(of: root.appendingPathComponent("repo/sub").path) == "feature/x")
     #expect(gitBranch(of: worktree.path) == "0123456")
 }
+
+private let permission = Data(#"{"session_id":"abc","tool_name":"Bash","tool_input":{"description":"List","command":"ls -a"}}"#.utf8)
+
+@Test func hookShowsEveryFieldAndSpellsOutHiddenCharacters() throws {
+    let request = try #require(ApprovalHook.request(from: permission))
+    #expect(request.key == "claude-code/abc" && request.text == "ls -a\ndescription: List")
+    #expect(ApprovalHook.visible("rm\u{202E}x\r") == "rm\\u{202e}x\\u{d}")
+}
+
+@Test(arguments: [
+    #"{"session_id":"a","tool_name":"AskUserQuestion","tool_input":{"questions":[]}}"#,
+    #"{"session_id":"a","tool_name":"ExitPlanMode","tool_input":{"plan":"p"}}"#,
+    #"{"session_id":"a","agent_id":"b","tool_name":"Bash","tool_input":{"command":"ls"}}"#,
+    "not json",
+])
+func hookLeavesOtherRequestsToClaudeCode(input: String) {
+    #expect(ApprovalHook.request(from: Data(input.utf8)) == nil)
+}
+
+@Test func hookSaysNothingWhenTheAppIsClosed() {
+    let socket = URL(fileURLWithPath: "/tmp/handsup-none-\(getpid()).sock")
+    #expect(ApprovalHook.answer(to: permission, socket: socket, app: "/nowhere") == nil)
+}
+
+/// One connection, answered with `allow`.
+private func answerOnce(_ listener: Int32) {
+    Thread.detachNewThread {
+        let connection = accept(listener, nil, nil)
+        if ApprovalSocket.receive(ApprovalRequest.self, from: connection) != nil {
+            ApprovalSocket.send(ApprovalDecision.allow, to: connection)
+        }
+        close(connection)
+    }
+}
+
+@Test func hookOnlyTakesTheAnswerOfTheApp() throws {
+    // Socket paths are short, so not in the temporary folder.
+    let socket = URL(fileURLWithPath: "/tmp/handsup-test-\(getpid()).sock")
+    let listener = try #require(ApprovalSocket.listen(at: socket))
+    defer { close(listener); unlink(socket.path) }
+    let thisProgram = try #require(ProcessInspector().path(getpid()))
+
+    answerOnce(listener)
+    #expect(ApprovalHook.answer(to: permission, socket: socket, app: "/Applications/Other") == nil)
+
+    answerOnce(listener)
+    let output = ApprovalHook.answer(to: permission, socket: socket, app: thisProgram)
+    #expect(output?.contains(#""behavior":"allow""#) == true)
+}
+
+@Test func approvalsGoAwayOnceAnsweredElsewhere() {
+    let start = Date(timeIntervalSince1970: 100)
+    func agent(_ state: AgentStatus) -> AgentRecord {
+        AgentRecord(source: "s", id: "a", title: "t", folder: nil, state: state, since: 0, pid: nil, open: nil)
+    }
+    var approvals = Approvals()
+    approvals.add(PendingApproval(id: 1, request: ApprovalRequest(source: "s", id: "a", tool: "Bash", text: "ls"), received: start))
+    // The list of agents is not up to date yet.
+    approvals.update([agent(.working)], now: start + 1)
+    #expect(approvals.of(agent(.working)) != nil)
+    approvals.update([agent(.needsApproval)], now: start + 2)
+    approvals.update([agent(.working)], now: start + 3)
+    #expect(approvals.pending.isEmpty)
+}
+
+private let question = Data(#"{"session_id":"abc","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Which?","header":"Format","multiSelect":true,"options":[{"label":"CSV"},{"label":"JSON","description":"One file"}]}]}}"#.utf8)
+
+@Test func hookAnswersQuestionsInTheirOwnWords() throws {
+    let request = try #require(ApprovalHook.request(from: question))
+    #expect(request.questions?.first?.options.map(\.label) == ["CSV", "JSON"])
+    let output = try #require(ApprovalHook.output(.answer([[0, 1]]), for: question))
+    #expect(output.contains(#""answers":{"Which?":"CSV, JSON"}"#) && output.contains(#""behavior":"allow""#))
+    #expect(ApprovalHook.output(.answer([[2]]), for: question) == nil)
+    #expect(ApprovalHook.output(.allow, for: question) == nil)
+    #expect(ApprovalHook.output(.answer([[0]]), for: permission) == nil)
+}
+
+@MainActor @Test func aRequestIsFoldedUntilItIsOpened() {
+    let request = ApprovalRequest(source: "s", id: "a", tool: "Bash", text: String(repeating: "echo line\n", count: 60))
+    #expect(ApprovalBox.height(request, expanded: false) == 20)
+    #expect(ApprovalBox.height(request, expanded: true) == 264)
+}

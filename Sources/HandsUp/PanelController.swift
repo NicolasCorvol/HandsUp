@@ -46,6 +46,7 @@ final class PanelController: NSObject, NSWindowDelegate {
             layout: layout, content: list, drag: { [weak self] in self?.drag() }, drop: { [weak self] in self?.drop() }))
         layout.renamingChanged = { [weak self] in self?.renamingChanged() }
         layout.usageToggled = { [weak self] in self?.updateLayout() }
+        layout.expandedChanged = { [weak self] in self?.updateLayout() }
         placeUnfolded()
         panel.delegate = self
         panel.orderFrontRegardless()
@@ -163,7 +164,7 @@ final class PanelController: NSObject, NSWindowDelegate {
 
     // MARK: Unfolded
 
-    private var contentSize: NSSize { AgentList.size(store.groups, branches: store.branches, limits: store.limits, preferences: preferences, layout: layout) }
+    private var contentSize: NSSize { AgentList.size(store.groups, approvals: store.approvals, branches: store.branches, limits: store.limits, preferences: preferences, layout: layout) }
 
     private func placeUnfolded() {
         let size = contentSize
@@ -234,6 +235,11 @@ final class PanelLayout: ObservableObject {
         didSet { usageToggled() }
     }
     var usageToggled: () -> Void = {}
+    /// Requests whose content is shown.
+    @Published var expanded: Set<UUID> = [] {
+        didSet { expandedChanged() }
+    }
+    var expandedChanged: () -> Void = {}
 }
 
 /// Moves the window from anywhere in it. A click that does not move still reaches the buttons.

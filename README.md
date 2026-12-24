@@ -19,6 +19,8 @@ The first click makes VS Code ask whether the Claude Code extension may open the
 
 Optional: `scripts/launch-with-claude.sh install` makes HandsUp open with Claude Code. It adds two hooks to your Claude Code settings; `uninstall` removes them.
 
+Optional: [answer permission requests and questions from HandsUp](#answering-from-handsup).
+
 ## Use
 
 - **Arrow in the corner:** tuck the window into a strip of heads.
@@ -29,12 +31,33 @@ Optional: `scripts/launch-with-claude.sh install` makes HandsUp open with Claude
 - **While you are away:** the Mac stays awake as long as an agent works, and you are reminded every five minutes of one that waits for you.
 - **Wheel at the bottom:** how much of your Claude plan is used.
 
+## Answering from HandsUp
+
+Off until you turn it on, after building the app:
+
+```sh
+scripts/approve-from-handsup.sh install
+```
+
+An agent that asks for a permission then gets **Allow** and **Deny**; one that asks a question gets **Answer…**. A click unfolds the command or the question. VS Code keeps asking too, and the first answer wins. Free-text answers, plans and background subagents are answered in VS Code. Open a new conversation for it to apply.
+
+**Installing it is your approval of a hook.** It adds a `PermissionRequest` hook to your own Claude Code settings (`~/.claude/settings.json`, copied first): a program of HandsUp that runs every time Claude Code asks you something, in **all your projects**, and that can answer in your place. Know what that means before you install it:
+
+- **Allow is a real approval.** The command runs, or the file changes, with your rights. It may not be reversible.
+- **You can allow without reading.** The buttons work while the command is folded. Unfold it first if in doubt.
+- **The program must stay trustworthy.** The hook runs what is in `build/HandsUp.app`. Whoever can write there, an agent working in this folder included, could make it approve anything.
+- **It is no shield.** The hook only takes the answer of the HandsUp app next to it, but a malicious program already running under your account can change your Claude Code settings anyway.
+- **What is asked passes through HandsUp**, to be shown. It is not saved or sent anywhere.
+- **It may break.** That VS Code keeps its own dialog while the hook waits was observed, not promised.
+
+With HandsUp closed, the hook does nothing. To turn it off, run `scripts/approve-from-handsup.sh uninstall`; do it too before you move or delete this folder.
+
 ## Good to know
 
 - Made for Claude Code in VS Code. Agents in a terminal should show up, but this is not tested.
-- Everything stays on your Mac. Prompts and answers are never read. For the wheel, HandsUp asks Claude Code (`claude -p /usage`), which fetches your limits from Anthropic.
+- Everything stays on your Mac. Prompts and answers are never read; with approval from HandsUp installed, what an agent asks to do is shown, and never saved. For the wheel, HandsUp asks Claude Code (`claude -p /usage`), which fetches your limits from Anthropic.
 - It relies on undocumented parts of Claude Code and VS Code, so an update can break it.
-- To uninstall, quit HandsUp, then delete the app and `~/Library/Application Support/HandsUp`.
+- To uninstall, run the `uninstall` of the scripts you installed, quit HandsUp, then delete the app and `~/Library/Application Support/HandsUp`.
 
 ## More
 

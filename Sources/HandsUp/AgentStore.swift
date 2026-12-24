@@ -17,6 +17,7 @@ final class AgentStore: ObservableObject {
     /// Branch of each project folder that is a git repository.
     @Published private(set) var branches: [String: String] = [:]
     private(set) var overdue: Set<String> = []
+    @Published private(set) var approvals = Approvals()
     var onChange: () -> Void = {}
 
     var groups: [AgentGroup] {
@@ -26,10 +27,21 @@ final class AgentStore: ObservableObject {
 
     private let directory = StateDirectory()
     private let usage = UsageDirectory()
+    private let server = ApprovalServer()
     private var timer: Timer?
 
     func start() {
         try? directory.create()
+        server.received = { [weak self] connection, request in
+            self?.approvals.add(PendingApproval(id: connection, request: request, received: Date()))
+            self?.onChange()
+        }
+        server.closed = { [weak self] connection in
+            guard let self, approvals.pending.contains(where: { $0.id == connection }) else { return }
+            approvals.remove(connection)
+            onChange()
+        }
+        server.start()
         refresh()
         let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in self?.refresh() }
         timer.tolerance = 0.1
@@ -44,11 +56,20 @@ final class AgentStore: ObservableObject {
         let checkedOut = Dictionary(Set(latest.compactMap(\.folder)).compactMap { folder in gitBranch(of: folder).map { (folder, $0) } },
                                     uniquingKeysWith: { first, _ in first })
         let late = reminders(latest, now: Date())
-        guard latest != agents || used != limits || checkedOut != branches || late != overdue else { return }
+        var asked = approvals
+        asked.update(latest, now: Date())
+        guard latest != agents || used != limits || checkedOut != branches || late != overdue || asked != approvals else { return }
+        approvals = asked
         agents = latest
         limits = used
         branches = checkedOut
         overdue = late
+        onChange()
+    }
+
+    func answer(_ approval: PendingApproval, _ decision: ApprovalDecision) {
+        server.answer(approval.id, decision)
+        approvals.remove(approval.id)
         onChange()
     }
 

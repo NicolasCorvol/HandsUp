@@ -9,12 +9,16 @@ struct AgentList: View {
     fileprivate static let arrowWidth: CGFloat = 16
     private static let padding: CGFloat = 6
     private static let gap: CGFloat = 9
+    /// Around the card of an agent that asks for something: its margin, its padding and, below, the gap.
+    private static let cardMargin: CGFloat = 4
+    private static let cardPadding: CGFloat = 6
+    private static let cardExtra: CGFloat = cardPadding + 4
     /// How far the round button sticks out of the top left corner.
     private static let overhang: CGFloat = 6
     /// The window is as wide as its longest title, within these limits.
     private static let textWidth: ClosedRange<CGFloat> = 132...180
 
-    static func size(_ groups: [AgentGroup], branches: [String: String] = [:], limits: [UsageLimit], preferences: AgentPreferences, layout: PanelLayout) -> CGSize {
+    static func size(_ groups: [AgentGroup], approvals: Approvals = Approvals(), branches: [String: String] = [:], limits: [UsageLimit], preferences: AgentPreferences, layout: PanelLayout) -> CGSize {
         let agents = groups.flatMap(\.agents)
         let count = CGFloat(max(agents.count, 1))
         let groupCount = CGFloat(max(groups.count, 1))
@@ -44,9 +48,18 @@ struct AgentList: View {
             return width(group.name + branch + folded, .headline) - Face.size
         }
         let longest = (titles + headers).max() ?? 0
-        let text = layout.renaming != nil ? textWidth.upperBound : min(max(ceil(longest) + 2, textWidth.lowerBound), textWidth.upperBound)
+        var text = layout.renaming != nil ? textWidth.upperBound : min(max(ceil(longest) + 2, textWidth.lowerBound), textWidth.upperBound)
+        let asked = visible.filter { !folding.isFolded($0) }.compactMap { approvals.of($0) }
+        let boxes = asked.reduce(0) {
+            $0 + ApprovalBox.height($1.request, expanded: layout.expanded.contains($1.ticket)) + cardExtra
+        }
+        // A command or a question needs more room than a title.
+        if asked.contains(where: { layout.expanded.contains($0.ticket) }) {
+            let narrowest = ApprovalBox.width + 2 * (cardMargin + cardPadding) - (3 * padding + Face.size + 8 + arrowWidth)
+            text = max(text, narrowest)
+        }
         return CGSize(width: 2 * overhang + 3 * padding + Face.size + 8 + text + arrowWidth,
-                      height: overhang + groupCount * headerHeight + rows + padding
+                      height: overhang + groupCount * headerHeight + rows + boxes + padding
                           + UsageFooter.height(limits, expanded: layout.showingUsage))
     }
 
@@ -129,7 +142,11 @@ struct AgentList: View {
                                 }
                             }
                     } else {
-                        row(agent)
+                        if let approval = store.approvals.of(agent) {
+                            card(agent, approval)
+                        } else {
+                            row(agent)
+                        }
                     }
                 }
             }
@@ -159,6 +176,24 @@ struct AgentList: View {
         .buttonStyle(.plain)
         .help(group.folder ?? "")
         .contextMenu { CreatureMenu(folder: group.folder, preferences: preferences) }
+    }
+
+    private func card(_ agent: AgentRecord, _ approval: PendingApproval) -> some View {
+        let expanded = layout.expanded.contains(approval.ticket)
+        return VStack(spacing: 0) {
+            row(agent)
+            ApprovalBox(request: approval.request, expanded: expanded,
+                        toggle: { layout.expanded.formSymmetricDifference([approval.ticket]) },
+                        answer: { store.answer(approval, $0) })
+                // A new request starts again with its buttons off.
+                .id(approval.ticket)
+                .frame(height: ApprovalBox.height(approval.request, expanded: expanded), alignment: .top)
+                .padding(.horizontal, Self.cardPadding)
+        }
+        .padding(.bottom, Self.cardPadding)
+        .background(Color.orange.opacity(0.09), in: RoundedRectangle(cornerRadius: 9))
+        .padding(.horizontal, Self.cardMargin)
+        .padding(.bottom, Self.cardExtra - Self.cardPadding)
     }
 
     private func row(_ agent: AgentRecord) -> some View {

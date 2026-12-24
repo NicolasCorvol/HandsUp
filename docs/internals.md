@@ -12,6 +12,7 @@ Observed with Claude Code 2.1.354 on macOS, December 2026.
 | Wrong state, or "Unknown state" | [States](#states) |
 | A click does nothing, or opens the wrong window or conversation | [Click to open](#click-to-open) |
 | Wheel missing or wrong figures | [Usage wheel](#usage-wheel) |
+| No Allow and Deny under an agent | [Approval](#approval) |
 | A short-lived "probe" agent appears | [Usage wheel](#usage-wheel) |
 
 ## The three parts
@@ -156,6 +157,30 @@ An account billed by the token has no limits, so no wheel: that is expected.
 **Limits.** With more projects than characters (5), or more conversations in a project than colours (6), some are reused.
 
 **Fix.** To add a character, follow the comment at the top of `Creature.swift`; the test `creaturesFitTheGrid` checks it. To see them all: `HANDSUP_SHEET=/tmp/sheet.png scripts/test.sh`.
+
+## Approval
+
+**How.** `scripts/approve-from-handsup.sh install` adds a `PermissionRequest` hook which runs `handsup-approval-hook`, shipped in the app. The hook connects to the app's socket, `approval.sock`, sends what is asked and waits. The app shows it under the agent, folded (`ApprovalBox.swift`), and sends back `allow`, `deny` or the chosen options of a question, which the hook prints for Claude Code. An answer to a question is an `allow` with the tool's input and an `answers` field. With no output (app closed, hook not able to answer), only Claude Code's own dialog remains.
+
+The hook checks that the program listening is the `HandsUp` next to it. This does not protect against a malicious program already running under your account, which can change your Claude Code settings.
+
+Ignored by the hook: `ExitPlanMode`, subagents (`agent_id`), and requests over 32 KB. A long content scrolls.
+
+An answer given in VS Code is not reported to the hook. The app removes the buttons when the agent no longer waits for you (`Approvals.swift`), or when the hook goes away.
+
+**Relies on:**
+
+| What | If it changes |
+|---|---|
+| the `PermissionRequest` hook, its input and its output (documented) | no buttons, or a click without effect |
+| VS Code keeping its dialog while the hook runs (observed, not documented) | the request would only show in HandsUp |
+| a late answer of the hook being ignored | a click in HandsUp could matter after you answered in VS Code |
+| `AskUserQuestion` answered through `updatedInput.answers` | a question cannot be answered from HandsUp |
+| `agent_id` in the input of subagents | a background subagent's dialog would wait for the hook |
+
+**Check.** Install, ask an agent for a command that needs approval, and answer it once in each place.
+
+**Fix.** `ApprovalHook.swift`. Run the install again if the app's folder moves.
 
 ## Floating window
 
