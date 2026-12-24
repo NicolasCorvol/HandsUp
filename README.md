@@ -54,9 +54,8 @@ With HandsUp closed, the hook does nothing. To turn it off, run `scripts/approve
 
 ## Good to know
 
-- Codex in VS Code shows too, with less: agents are working or done. A request for approval or a question looks like work, and there are no Allow and Deny buttons for it. A finished conversation stays 2 hours.
 - Made for Claude Code in VS Code. Agents in a terminal should show up, but this is not tested.
-- Everything stays on your Mac. Prompts and answers are never read (the Codex logs hold them; HandsUp only takes the type and date of their events, and each conversation's name); with approval from HandsUp installed, what an agent asks to do is shown, and never saved. For the wheel, HandsUp asks Claude Code (`claude -p /usage`), which fetches your limits from Anthropic.
+- Everything stays on your Mac. Prompts and answers are never read; with approval from HandsUp installed, what an agent asks to do is shown, and never saved. For the wheel, HandsUp asks Claude Code (`claude -p /usage`), which fetches your limits from Anthropic.
 - It relies on undocumented parts of Claude Code and VS Code, so an update can break it.
 - To uninstall, run the `uninstall` of the scripts you installed, quit HandsUp, then delete the app and `~/Library/Application Support/HandsUp`.
 

@@ -5,14 +5,6 @@ import Foundation
 public struct ProcessInspector {
     public init() {}
 
-    public func all() -> [Int32] {
-        let needed = proc_listallpids(nil, 0)
-        guard needed > 0 else { return [] }
-        var list = [Int32](repeating: 0, count: Int(needed) + 64)
-        let count = proc_listallpids(&list, Int32(list.count * MemoryLayout<Int32>.size))
-        return Array(list.prefix(max(0, Int(count))))
-    }
-
     public func parent(of pid: Int32) -> Int32? {
         var info = proc_bsdinfo()
         let size = Int32(MemoryLayout<proc_bsdinfo>.size)

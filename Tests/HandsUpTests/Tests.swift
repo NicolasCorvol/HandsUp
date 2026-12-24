@@ -3,7 +3,6 @@ import SQLite3
 import SwiftUI
 import Testing
 @testable import ClaudeAdapterCore
-@testable import CodexAdapterCore
 @testable import EditorSupport
 @testable import HandsUp
 @testable import HandsUpCore
@@ -345,89 +344,6 @@ private let question = Data(#"{"session_id":"abc","tool_name":"AskUserQuestion",
     #expect(process.terminationReason == .uncaughtSignal && process.terminationStatus == SIGINT)
 }
 
-@Test func followsCodexConversations() throws {
-    let root = try temporaryFolder()
-    defer { try? FileManager.default.removeItem(at: root) }
-    let day = root.appendingPathComponent("sessions/2026/01/01")
-    try FileManager.default.createDirectory(at: day, withIntermediateDirectories: true)
-    let output = StateDirectory(url: root.appendingPathComponent("agents"))
-    try output.create()
-    let rollout = day.appendingPathComponent("rollout-a.jsonl")
-    func line(_ type: String, _ payload: String, _ time: String = "2026-01-01T10:00:00.000Z") -> String {
-        #"{"timestamp":"\#(time)","type":"\#(type)","payload":{\#(payload)}}"# + "\n"
-    }
-    func append(_ text: String) throws {
-        let handle = try FileHandle(forWritingTo: rollout)
-        defer { try? handle.close() }
-        try handle.seekToEnd()
-        try handle.write(contentsOf: Data(text.utf8))
-    }
-    try Data(line("session_meta", #""id":"abc","cwd":"/tmp/demo","originator":"codex_vscode","thread_source":"user""#).utf8).write(to: rollout)
-    try Data(#"{"id":"abc","thread_name":"Fix the parser"}"#.utf8).write(to: root.appendingPathComponent("session_index.jsonl"))
-
-    var servers = [CodexAdapter.Server(started: 0, app: "com.microsoft.VSCode")]
-    var now = try #require(CodexAdapter.time("2026-01-01T10:00:05.000Z"))
-    let adapter = CodexAdapter(home: root, output: output, servers: { servers },
-                               windowsFor: { _ in EditorWindows(storageURL: root.appendingPathComponent("none")) },
-                               now: { Date(timeIntervalSince1970: now) })
-    adapter.refresh()
-    #expect(output.files().isEmpty) // Nothing asked yet.
-
-    // Half a line must wait for its end.
-    let started = line("event_msg", #""type":"task_started""#)
-    try append(String(started.prefix(20)))
-    adapter.refresh()
-    #expect(output.files().isEmpty)
-    try append(String(started.dropFirst(20)))
-    adapter.refresh()
-    var record = try #require(output.load().first)
-    #expect(record.key == "codex/abc" && record.title == "Fix the parser" && record.state == .working && record.pid == nil)
-    #expect(record.open?.last?.url == "vscode://openai.chatgpt/local/abc")
-
-    try append(line("event_msg", #""type":"task_complete""#, "2026-01-01T10:00:04.000Z"))
-    adapter.refresh()
-    record = try #require(output.load().first)
-    #expect(record.state == .done)
-
-    now += CodexAdapter.keepDone + 60
-    adapter.refresh()
-    #expect(output.files().isEmpty)
-
-    now -= CodexAdapter.keepDone + 60
-    adapter.refresh()
-    #expect(output.files().count == 1)
-    servers = []
-    now += 10
-    adapter.refresh()
-    #expect(output.files().isEmpty)
-}
-
-@Test func opensACodexConversationInTheEditorThatHasItsFolder() throws {
-    let root = try temporaryFolder()
-    defer { try? FileManager.default.removeItem(at: root) }
-    let day = root.appendingPathComponent("sessions/2026/01/01")
-    try FileManager.default.createDirectory(at: day, withIntermediateDirectories: true)
-    let output = StateDirectory(url: root.appendingPathComponent("agents"))
-    try output.create()
-    try Data("""
-    {"timestamp":"2026-01-01T10:00:00.000Z","type":"session_meta","payload":{"id":"abc","cwd":"/work/app","originator":"codex_vscode"}}
-    {"timestamp":"2026-01-01T10:00:00.000Z","type":"event_msg","payload":{"type":"task_complete"}}
-
-    """.utf8).write(to: day.appendingPathComponent("rollout-a.jsonl"))
-    let insiders = root.appendingPathComponent("insiders.json")
-    try Data(#"{"windowsState":{"openedWindows":[{"folder":"file:///work/app"}]}}"#.utf8).write(to: insiders)
-
-    let now = try #require(CodexAdapter.time("2026-01-01T10:00:05.000Z"))
-    let adapter = CodexAdapter(home: root, output: output,
-        servers: { [.init(started: 0, app: "com.microsoft.VSCode"), .init(started: 0, app: "com.microsoft.VSCodeInsiders")] },
-        windowsFor: { EditorWindows(storageURL: $0.scheme == "vscode-insiders" ? insiders : root.appendingPathComponent("none")) },
-        now: { Date(timeIntervalSince1970: now) })
-    adapter.refresh()
-    let open = try #require(output.load().first?.open)
-    #expect(open.first == OpenStep(app: "com.microsoft.VSCodeInsiders", path: "/work/app"))
-    #expect(open.last?.url == "vscode-insiders://openai.chatgpt/local/abc")
-}
-
 @Test func leavesAloneAProcessThatTookTheNumber() throws {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/bin/sleep")
@@ -440,33 +356,4 @@ private let question = Data(#"{"session_id":"abc","tool_name":"AskUserQuestion",
     AgentStore.stop(agent, started: started - 60)
     Thread.sleep(forTimeInterval: 0.2)
     #expect(process.isRunning)
-}
-
-@Test func aCodexLinkGoesToTheWindowThatHoldsTheConversation() throws {
-    let root = try temporaryFolder()
-    defer { try? FileManager.default.removeItem(at: root) }
-    var database: OpaquePointer?
-    #expect(sqlite3_open(root.appendingPathComponent("logs_2.sqlite").path, &database) == SQLITE_OK)
-    sqlite3_exec(database, """
-        CREATE TABLE logs (ts INTEGER, ts_nanos INTEGER, thread_id TEXT, process_uuid TEXT);
-        INSERT INTO logs VALUES (1, 0, 'abc', 'pid:10:x'), (2, 0, 'abc', 'pid:20:y');
-        """, nil, nil, nil)
-    sqlite3_close(database)
-
-    let day = root.appendingPathComponent("sessions/2026/01/01")
-    try FileManager.default.createDirectory(at: day, withIntermediateDirectories: true)
-    let output = StateDirectory(url: root.appendingPathComponent("agents"))
-    try output.create()
-    try Data("""
-    {"timestamp":"2026-01-01T10:00:00.000Z","type":"session_meta","payload":{"id":"abc","originator":"codex_vscode"}}
-    {"timestamp":"2026-01-01T10:00:00.000Z","type":"event_msg","payload":{"type":"task_complete"}}
-
-    """.utf8).write(to: day.appendingPathComponent("rollout-a.jsonl"))
-    let now = try #require(CodexAdapter.time("2026-01-01T10:00:05.000Z"))
-    let adapter = CodexAdapter(home: root, output: output,
-        servers: { [.init(pid: 10, started: 0, app: "com.microsoft.VSCode", window: 1),
-                    .init(pid: 20, started: 0, app: "com.microsoft.VSCodeInsiders", window: 2)] },
-        now: { Date(timeIntervalSince1970: now) })
-    adapter.refresh()
-    #expect(output.load().first?.open?.last?.url == "vscode-insiders://openai.chatgpt/local/abc?windowId=2")
 }

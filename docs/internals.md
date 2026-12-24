@@ -20,8 +20,7 @@ Observed with Claude Code 2.1.354 on macOS, December 2026.
 | Part | Role | Knows about Claude Code |
 |---|---|---|
 | `Sources/ClaudeAdapterCore` | reads Claude Code and writes files | yes |
-| `Sources/CodexAdapterCore` | reads [Codex](#codex) and writes files | no |
-| `Sources/EditorSupport`, `Sources/handsup-adapter` | VS Code windows and processes; the program that runs both adapters | |
+| `Sources/EditorSupport`, `Sources/handsup-adapter` | VS Code windows and processes; the program that runs the adapter | |
 | `Sources/HandsUpCore` | the file formats ([state format](state-format.md)) | no |
 | `Sources/HandsUp` | the app, which displays the files | no |
 
@@ -61,15 +60,15 @@ cat ~/Library/Application\ Support/HandsUp/usage/*.json
 
 **Fix.** `ClaudeSession.swift` for renamed fields, `ClaudeAdapter.sessions()` for the filter or the location.
 
-## Codex
+## Codex, tried and removed
 
-**How.** `CodexAdapter.refresh()` runs with the Claude Code one. Conversations are listed only while a `codex app-server` started from a VS Code extension is running. It reads what is added to `~/.codex/sessions/**/*.jsonl` (or `$CODEX_HOME`). `task_started` means Working; `task_complete` and `turn_aborted` mean Done. Titles come from `~/.codex/session_index.jsonl`. A click brings the folder's window forward and opens `vscode://openai.chatgpt/local/<id>?windowId=<n>`. The process that runs a conversation, hence its VS Code and window, comes from the `process_uuid` column of `~/.codex/logs_2.sqlite`.
+HandsUp listed Codex in VS Code for a short time (commit `e6bfd18`). Removed in December 2026, after trying it with extension 26.1218 on macOS:
 
-Codex keeps no list of open conversations: a finished one leaves after 2 hours, and a working one after 1 hour without anything written. Approvals and questions are not in the logs as far as we know, so they show as Working.
+- **Approvals.** The `PermissionRequest` hook runs, and its `allow` counts, but Codex shows its own request only once the hook has returned. Waiting for HandsUp would block the answer in VS Code. Without the hook, a request looks like work.
+- **Questions.** `request_user_input_async` is written in the session file, but no hook can answer it.
+- **Closed conversations.** Nothing tells which conversation is on screen, and the extension keeps one loaded for up to 3 hours after you leave it.
 
-**Relies on** (all undocumented, observed with extension 26.1218): the `session_meta` line (`id`, `cwd`, `originator` = `codex_vscode`, `thread_source` = `user`), these event names, `thread_name` in the index, the `logs` table of that database, the path of the program (`/extensions/openai.chatgpt-…/codex`) and the route of the link.
-
-**Fix.** `CodexAdapter.swift` and the test `followsCodexConversations`.
+Worth another look if Codex lets a hook answer while its own request is shown ([openai/codex#39447](https://github.com/openai/codex/issues/39447)).
 
 ## States
 

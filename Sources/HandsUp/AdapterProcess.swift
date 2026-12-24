@@ -1,6 +1,6 @@
 import Foundation
 
-/// Runs the adapters, one program that ships next to the app's executable.
+/// Runs the adapter, a program that ships next to the app's executable.
 final class AdapterProcess {
     private var process: Process?
     private var stopping = false
