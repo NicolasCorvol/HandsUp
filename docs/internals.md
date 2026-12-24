@@ -1,0 +1,177 @@
+# How HandsUp works, and where it can break
+
+For whoever has to fix HandsUp after an update of Claude Code, VS Code or macOS. Each feature says how it is made, what it relies on, how to check that this still holds, and what to change.
+
+Observed with Claude Code 2.1.354 on macOS, December 2026.
+
+## Where to look first
+
+| Symptom | Section |
+|---|---|
+| No agent in the list, or a missing one | [List of agents](#list-of-agents) |
+| Wrong state, or "Unknown state" | [States](#states) |
+| A click does nothing, or opens the wrong window or conversation | [Click to open](#click-to-open) |
+| Wheel missing or wrong figures | [Usage wheel](#usage-wheel) |
+| A short-lived "probe" agent appears | [Usage wheel](#usage-wheel) |
+
+## The three parts
+
+| Part | Role | Knows about Claude Code |
+|---|---|---|
+| `Sources/ClaudeAdapterCore`, `Sources/handsup-claude-adapter` | reads Claude Code and writes files | yes |
+| `Sources/HandsUpCore` | the file formats ([state format](state-format.md)) | no |
+| `Sources/HandsUp` | the app, which displays the files | no |
+
+**Almost every fragility is in the adapter.** An API change should not require touching the app.
+
+The app starts the adapter and restarts it 5 seconds after it stops (`AdapterProcess.swift`). The adapter stops by itself when the app is gone. Everything it writes is under `~/Library/Application Support/HandsUp/`:
+
+| Folder | Content |
+|---|---|
+| `agents/` | one file per agent |
+| `usage/` | one file per source, with its limits |
+| `probe/` | empty; the folder from which the limits are asked |
+
+To see what the adapter produces:
+
+```sh
+cat ~/Library/Application\ Support/HandsUp/agents/*.json
+cat ~/Library/Application\ Support/HandsUp/usage/*.json
+```
+
+## List of agents
+
+**How.** Every 500 ms, `ClaudeAdapter.refresh()` reads `~/.claude/sessions/*.json` (or `$CLAUDE_CONFIG_DIR/sessions`). It keeps a session if its process is alive, its `kind` is `interactive` or absent, and its folder is not `probe/`. The app reads `agents/` twice a second (`AgentStore.swift`).
+
+**Relies on** (undocumented): one JSON file per process, with these fields, decoded in `ClaudeSession.swift`.
+
+| Field | Used for | If it disappears |
+|---|---|---|
+| `pid`, `sessionId` | identity | the session is not shown |
+| `cwd` | project and grouping | grouped under "Other" |
+| `name` | title | the folder name is shown |
+| `kind` | hiding non-interactive sessions | every session is shown |
+| `entrypoint` | `claude-vscode` gets the exact-conversation link | a click only brings the application forward |
+| `status`, `waitingFor`, `promptedAt`, `statusUpdatedAt`, `startedAt` | [state](#states) and its date | see below |
+
+**Check.** `cat ~/.claude/sessions/*.json` while an agent runs.
+
+**Fix.** `ClaudeSession.swift` for renamed fields, `ClaudeAdapter.sessions()` for the filter or the location.
+
+## States
+
+**How.** `ClaudeSession.agentStatus`:
+
+| `status` | Also | State |
+|---|---|---|
+| `busy` | | Working |
+| `waiting` | `waitingFor` is `permission prompt`, `sandbox request` or `worker request` | Needs approval |
+| `waiting` | any other `waitingFor` | Has a question |
+| `idle` | `promptedAt` present | Done |
+| `idle` | no `promptedAt` | Ready |
+| anything else | | Unknown state |
+
+**Relies on** these exact strings (undocumented).
+
+**Known limits.** An interrupted agent is shown as Done. A new kind of approval in `waitingFor` would be shown as a question.
+
+**Check.** Put an agent in each situation and read its session file.
+
+**Fix.** The `switch` in `ClaudeSession.swift`, and the cases of `mapsClaudeStatus` in the tests.
+
+## Click to open
+
+**How.** The adapter writes the steps of a click in the agent's file; `AgentStore.open` follows them 0.4 s apart.
+
+1. Find the application: walk up the parents of the session's process until one is inside an `.app` (`ProcessInspector.owningApp`).
+2. In VS Code, bring forward the window that holds the session's folder. The list of open windows comes from `~/Library/Application Support/Code/User/globalStorage/storage.json` (`EditorWindows.swift`).
+3. Open `vscode://anthropic.claude-code/open?session=<id>&windowId=<n>`.
+
+`<n>` is found from the log file that the window's extension host keeps open, `…/logs/<date>/window<N>/…` (`ProcessInspector.windowNumber`).
+
+Outside VS Code, only step 1 is done. Claude Code in a terminal has not been tested.
+
+**Relies on**, none of it documented as a stable interface:
+
+| What | If it changes |
+|---|---|
+| the link of the Claude Code extension and its `session` and `windowId` parameters | the conversation is not selected |
+| `windowsState` in `storage.json` | the right window is not brought forward |
+| the `logs/<date>/window<N>/` path | the link may act in the wrong window |
+| the bundle identifiers of VS Code | treated as an unknown application |
+
+**Check.**
+
+```sh
+open "vscode://anthropic.claude-code/open?session=<sessionId>"
+plutil -extract windowsState json -o - ~/Library/Application\ Support/Code/User/globalStorage/storage.json
+lsof -p <pid of the session's parent> | grep /logs/
+```
+
+**Fix.** `ClaudeAdapter.link` for the link, `EditorWindows.swift` for the window list, `ProcessInspector.windowNumber` for the number. To support another VS Code build, add a line to `Editor.known`.
+
+**Safety.** The app follows only what `OpenStepValidator` accepts: links except a few schemes such as `file:`, applications by identifier, folders and `.code-workspace` files. A step can never be a command. Keep it that way.
+
+## Usage wheel
+
+**How.** While an agent is working, every 2 minutes and once when the work stops, `UsageProbe` runs:
+
+```sh
+claude -p /usage --safe-mode --strict-mcp-config --no-session-persistence --no-chrome
+```
+
+No model is called and no tokens are used. It keeps the lines of this form and writes them to `usage/claude-code.json`:
+
+```
+Current session: 21% used · 1h 43m of 5h · resets Dec 24 at 4:30am (Europe/Paris)
+Current week (all models): 4% used · day 7 of 7 · resets Dec 24 at 4pm (Europe/Paris)
+```
+
+`claude` is looked for in `~/.local/bin`, `~/.claude/local`, `/opt/homebrew/bin` and `/usr/local/bin`, else taken from a running session. The call is stopped after 30 seconds.
+
+The app shows the first limit (the session), or the fullest one once it reaches 80 %. The wheel turns orange at 80 and red at 95 (`UsageFooter.swift`). A report older than 5 hours is ignored. Reaching 80 % brings the window back once per period (`PanelController.newLowAllowance`).
+
+**Relies on:**
+
+| What | If it changes |
+|---|---|
+| the English text of `/usage`, meant for people and not for programs | the wheel disappears |
+| `/usage` working with `-p` | the wheel disappears |
+| the options above | the call fails and the wheel disappears after 5 hours |
+| the location of `claude` | no wheel unless a session is running |
+| the asking process being listed with `cwd` equal to `probe/` | a "probe" agent flashes in the list every 2 minutes |
+
+An account billed by the token has no limits, so no wheel: that is expected.
+
+**Check.** Run the command above and compare with the expected lines.
+
+**Fix.** `UsageProbe.parse` and the test `readsTheLimitsThatClaudeCodePrints` for the text (paste the new output into it), `UsageProbe.ask` for the options, `refreshIfDue` for the locations and the frequency.
+
+## Characters, colours and names
+
+**How.** A character is a 14 × 14 grid written as text (`Creature.swift`); `Face.swift` adds the arms, eyes and mouth of each state. There is one character per project and one colour per conversation. Both are picked from the folder or conversation identifier, so they usually stay the same from one launch to the next. Titles, colours and characters chosen by right-click are saved in the app's preferences (`AgentPreferences.swift`); the conversation itself is not modified.
+
+**Relies on** nothing outside the app.
+
+**Limits.** With more projects than characters (5), or more conversations in a project than colours (6), some are reused.
+
+**Fix.** To add a character, follow the comment at the top of `Creature.swift`; the test `creaturesFitTheGrid` checks it. To see them all: `HANDSUP_SHEET=/tmp/sheet.png scripts/test.sh`.
+
+## Floating window
+
+**How.** A borderless panel that stays on top and does not take the keyboard, except to type a title (`PanelController.swift`). It unfolds when an agent finishes, asks or needs an approval. Folded, it is a strip of heads against the nearest screen edge (`ScreenEdge.swift`).
+
+**Relies on** public macOS interfaces only (macOS 14 or later).
+
+**Watch out.** The window's size is computed by hand, in `AgentList.size` and `UsageFooter.height`. Anything added to the window must be counted there, or it gets cut off.
+
+## After changing something
+
+```sh
+scripts/test.sh
+scripts/build-app.sh
+```
+
+Then quit HandsUp with its cross and run `open build/HandsUp.app`.
+
+The tests use made-up data: they pass even if Claude Code has changed its formats. Only the checks above tell.

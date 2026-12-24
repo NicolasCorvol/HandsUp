@@ -1,0 +1,70 @@
+import AppKit
+import HandsUpCore
+
+/// The agents of one project folder.
+struct AgentGroup: Identifiable {
+    var folder: String?
+    var agents: [AgentRecord]
+
+    var id: String { folder ?? "" }
+    var name: String { folder.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Other" }
+}
+
+/// The list of agents, read from the state folder twice a second.
+final class AgentStore: ObservableObject {
+    @Published private(set) var agents: [AgentRecord] = []
+    @Published private(set) var limits: [UsageLimit] = []
+    var onChange: () -> Void = {}
+
+    var groups: [AgentGroup] {
+        Dictionary(grouping: agents, by: \.folder).map { AgentGroup(folder: $0.key, agents: $0.value) }
+            .sorted { ($0.name.lowercased(), $0.id) < ($1.name.lowercased(), $1.id) }
+    }
+
+    private let directory = StateDirectory()
+    private let usage = UsageDirectory()
+    private var timer: Timer?
+
+    func start() {
+        try? directory.create()
+        refresh()
+        let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in self?.refresh() }
+        timer.tolerance = 0.1
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    private func refresh() {
+        // A fixed order, so rows do not move under the mouse.
+        let latest = directory.load().sorted { $0.key < $1.key }
+        let used = usage.load().flatMap(\.limits)
+        guard latest != agents || used != limits else { return }
+        agents = latest
+        limits = used
+        onChange()
+    }
+
+    func open(_ agent: AgentRecord) {
+        run((agent.open ?? []).compactMap(OpenStepValidator.action))
+    }
+
+    /// One step after the other: the window must be in front before the link is opened.
+    private func run(_ actions: [OpenStepValidator.Action]) {
+        guard let action = actions.first else { return }
+        let next: (NSRunningApplication?, Error?) -> Void = { [weak self] _, _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self?.run(Array(actions.dropFirst())) }
+        }
+        let workspace = NSWorkspace.shared
+        let options = NSWorkspace.OpenConfiguration()
+        switch action {
+        case .activate(let app):
+            guard let url = workspace.urlForApplication(withBundleIdentifier: app) else { return next(nil, nil) }
+            workspace.openApplication(at: url, configuration: options, completionHandler: next)
+        case .openPath(let path, let app):
+            guard let url = workspace.urlForApplication(withBundleIdentifier: app) else { return next(nil, nil) }
+            workspace.open([path], withApplicationAt: url, configuration: options, completionHandler: next)
+        case .openURL(let url):
+            workspace.open(url, configuration: options, completionHandler: next)
+        }
+    }
+}

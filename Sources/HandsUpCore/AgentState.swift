@@ -1,0 +1,67 @@
+import Foundation
+
+/// What an agent is doing. See docs/state-format.md.
+public enum AgentStatus: String, Codable, CaseIterable, Sendable {
+    case needsApproval = "needs_approval"
+    case asking
+    case working
+    case done
+    case idle
+    case unknown
+
+    /// A value added by a newer source must not make the whole file unreadable.
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = AgentStatus(rawValue: raw) ?? .unknown
+    }
+
+    public var needsYou: Bool { self == .needsApproval || self == .asking }
+}
+
+/// One step of what a click does. Data only: there is deliberately no way to express a command.
+public struct OpenStep: Codable, Equatable, Sendable {
+    /// Bundle identifier of an application to bring forward.
+    public var app: String?
+    /// Folder (or .code-workspace file) to open with `app`.
+    public var path: String?
+    /// Link to open.
+    public var url: String?
+
+    public init(app: String? = nil, path: String? = nil, url: String? = nil) {
+        self.app = app
+        self.path = path
+        self.url = url
+    }
+}
+
+public struct AgentRecord: Codable, Equatable, Identifiable, Sendable {
+    public static let currentVersion = 1
+
+    public var version: Int
+    public var source: String
+    public var id: String
+    public var title: String
+    public var folder: String?
+    public var state: AgentStatus
+    /// Unix time, in seconds, at which `state` was entered.
+    public var since: Double
+    /// If present, the record is ignored once this process is gone.
+    public var pid: Int32?
+    public var open: [OpenStep]?
+
+    public init(source: String, id: String, title: String, folder: String?, state: AgentStatus,
+                since: Double, pid: Int32?, open: [OpenStep]?) {
+        self.version = Self.currentVersion
+        self.source = source
+        self.id = id
+        self.title = title
+        self.folder = folder
+        self.state = state
+        self.since = since
+        self.pid = pid
+        self.open = open
+    }
+
+    /// Unique across sources.
+    public var key: String { source + "/" + id }
+}
