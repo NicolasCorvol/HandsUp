@@ -5,11 +5,22 @@ import Foundation
 public struct ProcessInspector {
     public init() {}
 
+    /// The short form, because the full one is refused for another user's process: Terminal starts
+    /// each tab through `login`, which runs as root.
     public func parent(of pid: Int32) -> Int32? {
+        var info = proc_bsdshortinfo()
+        let size = Int32(MemoryLayout<proc_bsdshortinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDT_SHORTBSDINFO, 0, &info, size) == size else { return nil }
+        return Int32(info.pbsi_ppid)
+    }
+
+    /// The terminal device a process is attached to, such as /dev/ttys003.
+    public func tty(of pid: Int32) -> String? {
         var info = proc_bsdinfo()
         let size = Int32(MemoryLayout<proc_bsdinfo>.size)
-        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
-        return Int32(info.pbi_ppid)
+        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size, info.e_tdev != UInt32.max,
+              let name = devname(dev_t(bitPattern: info.e_tdev), S_IFCHR) else { return nil }
+        return "/dev/" + String(cString: name)
     }
 
     public func path(_ pid: Int32) -> String? {

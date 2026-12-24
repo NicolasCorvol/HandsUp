@@ -53,7 +53,7 @@ cat ~/Library/Application\ Support/HandsUp/usage/*.json
 | `cwd` | project and grouping | grouped under "Other" |
 | `name` | title | the folder name is shown |
 | `kind` | hiding non-interactive sessions | every session is shown |
-| `entrypoint` | `claude-vscode` gets the exact-conversation link | a click only brings the application forward |
+| `entrypoint` | `claude-vscode` gets the exact-conversation link; `cli` is a terminal | a click only brings the window or the tab forward |
 | `status`, `waitingFor`, `promptedAt`, `statusUpdatedAt`, `startedAt` | [state](#states) and its date | see below |
 
 **Check.** `cat ~/.claude/sessions/*.json` while an agent runs.
@@ -101,7 +101,18 @@ Worth another look if Codex lets a hook answer while its own request is shown ([
 
 `<n>` is found from the log file that the window's extension host keeps open, `…/logs/<date>/window<N>/…` (`ProcessInspector.windowNumber`).
 
-Outside VS Code, only step 1 is done. Claude Code in a terminal has not been tested.
+For an agent in a terminal (`entrypoint` is `cli`):
+
+| Terminal | A click | Tried by hand |
+|---|---|---|
+| Terminal | selects the tab that has the session's device (`ProcessInspector.tty`), then brings Terminal forward | not yet; states, approval, questions and End Session were |
+| VS Code's own | step 2 only: the link would open the conversation a second time | not yet |
+| any other | step 1 only | no |
+| under tmux or screen | nothing: their server has no application among its parents | no |
+
+The parents are read with `PROC_PIDT_SHORTBSDINFO`: Terminal starts each tab through `login`, which runs as root, and macOS refuses the full `PROC_PIDTBSDINFO` for it.
+
+The tab is selected by `TerminalTabs.swift`, which runs `osascript` with a fixed script and the device as its argument. macOS asks once whether HandsUp may control Terminal. On a refusal (error -1743), the click only brings Terminal forward and HandsUp says so once. The app is signed without a certificate, so macOS may ask again after a rebuild. To be asked again: `tccutil reset AppleEvents local.handsup.HandsUp`.
 
 **Relies on**, none of it documented as a stable interface:
 
@@ -111,6 +122,7 @@ Outside VS Code, only step 1 is done. Claude Code in a terminal has not been tes
 | `windowsState` in `storage.json` | the right window is not brought forward |
 | the `logs/<date>/window<N>/` path | the link may act in the wrong window |
 | the bundle identifiers of VS Code | treated as an unknown application |
+| `tty`, `selected` and `frontmost` in Terminal's scripting dictionary | Terminal comes forward without the right tab |
 
 **Check.**
 
@@ -122,7 +134,7 @@ lsof -p <pid of the session's parent> | grep /logs/
 
 **Fix.** `ClaudeAdapter.link` for the link, `EditorWindows.swift` for the window list, `ProcessInspector.windowNumber` for the number. To support another VS Code build, add a line to `Editor.known`.
 
-**Safety.** The app follows only what `OpenStepValidator` accepts: links except a few schemes such as `file:`, applications by identifier, folders and `.code-workspace` files. A step can never be a command. Keep it that way.
+**Safety.** The app follows only what `OpenStepValidator` accepts: links except a few schemes such as `file:`, applications by identifier, folders and `.code-workspace` files, and the device of a Terminal tab. A step can never be a command. Keep it that way.
 
 ## Usage wheel
 
@@ -184,7 +196,7 @@ An answer given in VS Code is not reported to the hook. The app removes the butt
 | What | If it changes |
 |---|---|
 | the `PermissionRequest` hook, its input and its output (documented) | no buttons, or a click without effect |
-| VS Code keeping its dialog while the hook runs (observed, not documented) | the request would only show in HandsUp |
+| VS Code and the terminal keeping their dialog while the hook runs (observed, not documented) | the request would only show in HandsUp |
 | a late answer of the hook being ignored | a click in HandsUp could matter after you answered in VS Code |
 | `AskUserQuestion` answered through `updatedInput.answers` | a question cannot be answered from HandsUp |
 | `agent_id` in the input of subagents | a background subagent's dialog would wait for the hook |

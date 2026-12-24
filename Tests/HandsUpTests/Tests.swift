@@ -87,6 +87,86 @@ func mapsClaudeStatus(fields: String, expected: AgentStatus) throws {
     #expect(OpenStepValidator.action(for: OpenStep(url: "vscode://a/b")) != nil)
 }
 
+@Test(arguments: [
+    "/dev/ttys03; ls", "/dev/ttys003\n", "/dev/ttys003\" & quit", "/dev/ttys", "/dev/ttys٣٣٣", "/dev/disk0",
+    "/dev/../dev/ttys003", "ttys003", "-e", "",
+])
+func refusesAnythingButATerminalDevice(tty: String) {
+    #expect(OpenStepValidator.action(for: OpenStep(app: "com.apple.Terminal", tty: tty)) == nil)
+}
+
+@Test func acceptsATabOnlyInAKnownTerminal() throws {
+    let tty = "/dev/ttys003"
+    #expect(OpenStepValidator.action(for: OpenStep(app: "com.apple.Terminal", tty: tty)) == .selectTab(tty: tty, app: "com.apple.Terminal"))
+    #expect(OpenStepValidator.action(for: OpenStep(app: "com.example.other", tty: tty)) == nil)
+    #expect(OpenStepValidator.action(for: OpenStep(tty: tty)) == nil)
+    #expect(OpenStepValidator.action(for: OpenStep(app: "com.apple.Terminal", path: "/usr", tty: tty)) == nil)
+    #expect(OpenStepValidator.action(for: OpenStep(app: "com.apple.Terminal", url: "vscode://a/b", tty: tty)) == nil)
+}
+
+@Test func aClickGoesToTheTabOrTheWindowOfTheAgent() throws {
+    let root = try temporaryFolder()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let storage = root.appendingPathComponent("storage.json")
+    try Data(#"{"windowsState":{"openedWindows":[{"folder":"file:///work/app"}]}}"#.utf8).write(to: storage)
+    let adapter = ClaudeAdapter(sessionsURL: root, output: StateDirectory(url: root),
+                                windowsFor: { _ in EditorWindows(storageURL: storage) })
+    let terminal = try session(#"{"pid":1,"sessionId":"s","cwd":"/work/app/sub","entrypoint":"cli"}"#)
+    let panel = try session(#"{"pid":1,"sessionId":"s","cwd":"/work/app/sub","entrypoint":"claude-vscode"}"#)
+    func steps(_ session: ClaudeSession, _ app: String?, window: Int? = nil) -> [OpenStep]? {
+        adapter.openSteps(for: session, host: .init(app: app, window: window, tty: "/dev/ttys003"))
+    }
+    #expect(steps(terminal, "com.apple.Terminal") == [OpenStep(app: "com.apple.Terminal", tty: "/dev/ttys003")])
+    // A terminal whose tabs are not known, then none at all, as under tmux.
+    #expect(steps(terminal, "com.example.other") == [OpenStep(app: "com.example.other")])
+    #expect(steps(terminal, nil) == nil)
+    let window = OpenStep(app: "com.microsoft.VSCode", path: "/work/app")
+    #expect(steps(terminal, "com.microsoft.VSCode") == [window])
+    #expect(steps(panel, "com.microsoft.VSCode", window: 7)
+        == [window, OpenStep(url: "vscode://anthropic.claude-code/open?session=s&windowId=7")])
+}
+
+@Test func readsTheParentOfAnotherUsersProcess() {
+    // launchd runs as root, like the `login` between Terminal and a shell.
+    #expect(ProcessInspector().parent(of: 1) == 0)
+    #expect(ProcessInspector().parent(of: getpid()) == getppid())
+}
+
+@Test func readsTheTerminalOfAProcess() throws {
+    let root = try temporaryFolder()
+    defer { try? FileManager.default.removeItem(at: root) }
+    // `script` gives its child a terminal of its own; the child writes down its number and terminal.
+    let file = root.appendingPathComponent("child")
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/script")
+    process.arguments = ["-q", "/dev/null", "/bin/sh", "-c", "echo $$ $(tty) > \"$0\"; exec sleep 20", file.path]
+    process.standardInput = FileHandle.nullDevice
+    process.standardOutput = FileHandle.nullDevice
+    try process.run()
+    defer { process.terminate() }
+    var text = ""
+    for _ in 0..<100 where !text.hasSuffix("\n") {
+        usleep(50_000)
+        text = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+    }
+    let match = try #require(text.firstMatch(of: #/([0-9]+) (\/dev\/ttys[0-9]+)/#))
+    let pid = try #require(Int32(match.1)), tty = String(match.2)
+    #expect(ProcessInspector().tty(of: pid) == tty)
+    #expect(OpenStepValidator.action(for: OpenStep(app: "com.apple.Terminal", tty: tty)) != nil)
+}
+
+@Test func tellsARefusalFromAMissingTab() {
+    #expect(TerminalTabs.outcome(status: 0, output: "selected\n", error: "") == .selected)
+    #expect(TerminalTabs.outcome(status: 0, output: "not found\n", error: "") == .notFound)
+    #expect(TerminalTabs.outcome(status: 1, output: "", error: "execution error: Not authorized to send Apple events to Terminal. (-1743)") == .refused)
+    #expect(TerminalTabs.outcome(status: 1, output: "", error: "execution error: (-1728)") == .failed)
+}
+
+@Test func theTabScriptCompiles() throws {
+    let script = try #require(NSAppleScript(source: TerminalTabs.script))
+    #expect(script.compileAndReturnError(nil))
+}
+
 @Test func stripSticksToTheNearestOfFourEdges() {
     let area = NSRect(x: 0, y: 0, width: 1000, height: 600)
     func edge(_ x: CGFloat, _ y: CGFloat) -> ScreenEdge { .nearest(to: NSRect(x: x, y: y, width: 0, height: 0), in: area) }

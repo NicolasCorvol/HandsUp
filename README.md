@@ -39,7 +39,7 @@ Off until you turn it on, after building the app:
 scripts/approve-from-handsup.sh install
 ```
 
-An agent that asks for a permission then gets **Allow** and **Deny**; one that asks a question gets **Answer…**. A click unfolds the command or the question. VS Code keeps asking too, and the first answer wins. Free-text answers, plans and background subagents are answered in VS Code. Open a new conversation for it to apply.
+An agent that asks for a permission then gets **Allow** and **Deny**; one that asks a question gets **Answer…**. A click unfolds the command or the question. VS Code or the terminal keeps asking too, and the first answer wins. Free-text answers, plans and background subagents are answered in VS Code. Open a new conversation for it to apply.
 
 **Installing it is your approval of a hook.** It adds a `PermissionRequest` hook to your own Claude Code settings (`~/.claude/settings.json`, copied first): a program of HandsUp that runs every time Claude Code asks you something, in **all your projects**, and that can answer in your place. Know what that means before you install it:
 
@@ -54,7 +54,8 @@ With HandsUp closed, the hook does nothing. To turn it off, run `scripts/approve
 
 ## Good to know
 
-- Made for Claude Code in VS Code. Agents in a terminal should show up, but this is not tested.
+- Made for Claude Code in VS Code. Agents in macOS's Terminal work too: states, answers and End Session were tried there. A click selects the agent's tab; this part is new and has not been tried by hand yet. The first time, macOS asks whether HandsUp may control Terminal; if you refuse, a click only brings Terminal forward.
+- In VS Code's own terminal, a click brings the window of the agent's folder forward, not the terminal tab. Other terminals are only brought forward, and have not been tried. Under tmux or screen, a click does nothing.
 - Everything stays on your Mac. Prompts and answers are never read; with approval from HandsUp installed, what an agent asks to do is shown, and never saved. For the wheel, HandsUp asks Claude Code (`claude -p /usage`), which fetches your limits from Anthropic.
 - It relies on undocumented parts of Claude Code and VS Code, so an update can break it.
 - To uninstall, run the `uninstall` of the scripts you installed, quit HandsUp, then delete the app and `~/Library/Application Support/HandsUp`.

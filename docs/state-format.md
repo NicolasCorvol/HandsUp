@@ -36,8 +36,9 @@ Each step of `open` is one of:
 - `{ "url": … }`: opens a link. `file:` and a few other schemes are refused.
 - `{ "app": … }`: brings an application forward, by bundle identifier.
 - `{ "app": …, "path": … }`: opens a folder or a `.code-workspace` file with that application. Other files and application bundles are refused.
+- `{ "app": …, "tty": … }`: selects the tab of a terminal by its device, such as `/dev/ttys003`, then brings the terminal forward. Only `com.apple.Terminal` is accepted, and only a device of that form. It cannot be combined with `path` or `url`. An older app ignores `tty` and only brings the terminal forward.
 
-A step can never contain a command.
+A step can never contain a command. The app selects the tab with a fixed script of its own.
 
 ## Rules for writers
 

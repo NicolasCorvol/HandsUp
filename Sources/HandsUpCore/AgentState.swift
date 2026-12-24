@@ -26,11 +26,14 @@ public struct OpenStep: Codable, Equatable, Sendable {
     public var path: String?
     /// Link to open.
     public var url: String?
+    /// Terminal device of the tab of `app` to select, such as /dev/ttys003.
+    public var tty: String?
 
-    public init(app: String? = nil, path: String? = nil, url: String? = nil) {
+    public init(app: String? = nil, path: String? = nil, url: String? = nil, tty: String? = nil) {
         self.app = app
         self.path = path
         self.url = url
+        self.tty = tty
     }
 }
 

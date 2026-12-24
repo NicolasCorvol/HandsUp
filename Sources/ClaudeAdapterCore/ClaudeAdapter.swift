@@ -14,9 +14,10 @@ public final class ClaudeAdapter {
     private var hosts: [Int32: Host] = [:]
     private var written: [String: AgentRecord] = [:]
 
-    private struct Host {
+    struct Host {
         var app: String?
         var window: Int?
+        var tty: String?
     }
 
     public convenience init() {
@@ -83,7 +84,7 @@ public final class ClaudeAdapter {
     private func record(for session: ClaudeSession) -> AgentRecord {
         let changed = session.statusUpdatedAt ?? session.startedAt ?? 0
         let folderName = session.cwd.map { URL(fileURLWithPath: $0).lastPathComponent }
-        let open = openSteps(for: session)
+        let open = openSteps(for: session, host: host(of: session))
         // The folder open in the editor, when there is one, rather than a subfolder of it.
         let project = open?.first?.path.flatMap { $0.hasSuffix(".code-workspace") ? nil : $0 } ?? session.cwd
         return AgentRecord(source: Self.source, id: session.sessionId,
@@ -92,14 +93,16 @@ public final class ClaudeAdapter {
                            since: (changed / 1000).rounded(), pid: session.pid, open: open)
     }
 
-    private func openSteps(for session: ClaudeSession) -> [OpenStep]? {
-        let host = host(of: session)
+    func openSteps(for session: ClaudeSession, host: Host) -> [OpenStep]? {
         guard let app = host.app else { return nil }
-        guard session.entrypoint == "claude-vscode",
-              let editor = Editor.known.first(where: { $0.bundleID == app }) else { return [OpenStep(app: app)] }
+        guard let editor = Editor.known.first(where: { $0.bundleID == app }) else {
+            return [OpenStep(app: app, tty: OpenStepValidator.tabApps.contains(app) ? host.tty : nil)]
+        }
         // The link alone selects the conversation but leaves its window in the background, so the
         // window is brought forward first.
         let path = session.cwd.flatMap { windowsFor(editor).openPath(containing: $0) }
+        // In VS Code's own terminal, the link would open the conversation a second time.
+        guard session.entrypoint == "claude-vscode" else { return [OpenStep(app: app, path: path)] }
         return [OpenStep(app: app, path: path),
                 OpenStep(url: Self.link(scheme: editor.scheme, session: session.sessionId, window: host.window))]
     }
@@ -118,7 +121,8 @@ public final class ClaudeAdapter {
         if let known = hosts[session.pid], known.window != nil || session.entrypoint != "claude-vscode" { return known }
         let parent = processes.parent(of: session.pid)
         let host = Host(app: parent.flatMap(processes.owningApp),
-                        window: session.entrypoint == "claude-vscode" ? parent.flatMap(processes.windowNumber) : nil)
+                        window: session.entrypoint == "claude-vscode" ? parent.flatMap(processes.windowNumber) : nil,
+                        tty: processes.tty(of: session.pid))
         hosts[session.pid] = host
         return host
     }

@@ -122,6 +122,11 @@ final class AgentStore: ObservableObject {
         case .openPath(let path, let app):
             guard let url = workspace.urlForApplication(withBundleIdentifier: app) else { return next(nil, nil) }
             workspace.open([path], withApplicationAt: url, configuration: options, completionHandler: next)
+        case .selectTab(let tty, let app):
+            // Whatever comes of it, the terminal itself is brought forward.
+            TerminalTabs.select(tty: tty, app: app) { [weak self] in
+                self?.run([.activate(app: app)] + actions.dropFirst())
+            }
         case .openURL(let url):
             workspace.open(url, configuration: options, completionHandler: next)
         }
