@@ -14,6 +14,9 @@ struct AgentGroup: Identifiable {
 final class AgentStore: ObservableObject {
     @Published private(set) var agents: [AgentRecord] = []
     @Published private(set) var limits: [UsageLimit] = []
+    /// Branch of each project folder that is a git repository.
+    @Published private(set) var branches: [String: String] = [:]
+    private(set) var overdue: Set<String> = []
     var onChange: () -> Void = {}
 
     var groups: [AgentGroup] {
@@ -38,9 +41,14 @@ final class AgentStore: ObservableObject {
         // A fixed order, so rows do not move under the mouse.
         let latest = directory.load().sorted { $0.key < $1.key }
         let used = usage.load().flatMap(\.limits)
-        guard latest != agents || used != limits else { return }
+        let checkedOut = Dictionary(Set(latest.compactMap(\.folder)).compactMap { folder in gitBranch(of: folder).map { (folder, $0) } },
+                                    uniquingKeysWith: { first, _ in first })
+        let late = reminders(latest, now: Date())
+        guard latest != agents || used != limits || checkedOut != branches || late != overdue else { return }
         agents = latest
         limits = used
+        branches = checkedOut
+        overdue = late
         onChange()
     }
 

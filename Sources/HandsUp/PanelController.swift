@@ -19,6 +19,8 @@ final class PanelController: NSObject, NSWindowDelegate {
     /// Where the strip was before unfolding, so that folding again puts it back there.
     private var stripOrigin: NSPoint?
     private var signalled: Set<String>?
+    private var reminded: Set<String>?
+    static let pausedKey = "paused"
     private static let alertedKey = "alertedLimits"
     /// The only place where the window may be.
     private var expected = NSRect.zero
@@ -58,8 +60,27 @@ final class PanelController: NSObject, NSWindowDelegate {
         let isNews = signalled.map { !signals.isSubset(of: $0) } ?? false
         signalled = signals
         let isLow = newLowAllowance()
+        let isReminder = reminded.map { !store.overdue.isSubset(of: $0) } ?? false
+        reminded = store.overdue
         if isDragging { return }
-        if layout.tucked, isNews || isLow { unfold() } else { updateLayout() }
+        // While paused, the window stays as it is.
+        let isPaused = UserDefaults.standard.bool(forKey: Self.pausedKey)
+        if layout.tucked, !isPaused, isNews || isLow || isReminder {
+            unfold()
+        } else {
+            updateLayout()
+            if isReminder, !isPaused { blink() }
+        }
+    }
+
+    /// Draws the eye to a window that is already open.
+    private func blink(_ times: Int = 4) {
+        guard times > 0 else { return }
+        panel.alphaValue = times % 2 == 0 ? 0.35 : 1
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            self?.panel.alphaValue = 1
+            self?.blink(times - 1)
+        }
     }
 
     /// True once for each allowance and period that reaches 80 %, also across launches.
@@ -142,7 +163,7 @@ final class PanelController: NSObject, NSWindowDelegate {
 
     // MARK: Unfolded
 
-    private var contentSize: NSSize { AgentList.size(store.groups, limits: store.limits, preferences: preferences, layout: layout) }
+    private var contentSize: NSSize { AgentList.size(store.groups, branches: store.branches, limits: store.limits, preferences: preferences, layout: layout) }
 
     private func placeUnfolded() {
         let size = contentSize

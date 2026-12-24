@@ -114,7 +114,7 @@ lsof -p <pid of the session's parent> | grep /logs/
 
 ## Usage wheel
 
-**How.** While an agent is working, every 2 minutes and once when the work stops, `UsageProbe` runs:
+**How.** While an agent is working, every 3 minutes and once when the work stops, `UsageProbe` runs:
 
 ```sh
 claude -p /usage --safe-mode --strict-mcp-config --no-session-persistence --no-chrome
@@ -139,7 +139,7 @@ The app shows the first limit (the session), or the fullest one once it reaches 
 | `/usage` working with `-p` | the wheel disappears |
 | the options above | the call fails and the wheel disappears after 5 hours |
 | the location of `claude` | no wheel unless a session is running |
-| the asking process being listed with `cwd` equal to `probe/` | a "probe" agent flashes in the list every 2 minutes |
+| the asking process being listed with `cwd` equal to `probe/` | a "probe" agent flashes in the list every 3 minutes |
 
 An account billed by the token has no limits, so no wheel: that is expected.
 

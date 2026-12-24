@@ -14,7 +14,7 @@ struct AgentList: View {
     /// The window is as wide as its longest title, within these limits.
     private static let textWidth: ClosedRange<CGFloat> = 132...180
 
-    static func size(_ groups: [AgentGroup], limits: [UsageLimit], preferences: AgentPreferences, layout: PanelLayout) -> CGSize {
+    static func size(_ groups: [AgentGroup], branches: [String: String] = [:], limits: [UsageLimit], preferences: AgentPreferences, layout: PanelLayout) -> CGSize {
         let agents = groups.flatMap(\.agents)
         let count = CGFloat(max(agents.count, 1))
         let groupCount = CGFloat(max(groups.count, 1))
@@ -38,8 +38,11 @@ struct AgentList: View {
             return width(preferences.title(for: agent), .caption1) + width(state, .caption1) + 20 - Face.size
         }
         // A folded project's header also has to fit; it starts left of the titles.
-        let headers = groups.filter { folding.isFolded(project: $0.id) }
-            .map { width($0.name + summary(of: $0, folding), .headline) - Face.size }
+        let headers = groups.map { group in
+            let branch = group.folder.flatMap { branches[$0] } ?? ""
+            let folded = folding.isFolded(project: group.id) ? summary(of: group, folding) : ""
+            return width(group.name + branch + folded, .headline) - Face.size
+        }
         let longest = (titles + headers).max() ?? 0
         let text = layout.renaming != nil ? textWidth.upperBound : min(max(ceil(longest) + 2, textWidth.lowerBound), textWidth.upperBound)
         return CGSize(width: 2 * overhang + 3 * padding + Face.size + 8 + text + arrowWidth,
@@ -130,9 +133,7 @@ struct AgentList: View {
                     }
                 }
             }
-            if !store.limits.isEmpty {
-                UsageFooter(limits: store.limits, expanded: $layout.showingUsage)
-            }
+            UsageFooter(limits: store.limits, expanded: $layout.showingUsage)
         }
     }
 
@@ -143,7 +144,11 @@ struct AgentList: View {
         return Button { if (NSApp.currentEvent?.clickCount ?? 1) < 2 { preferences.toggleFold(group) } } label: {
             HStack(spacing: 4) {
                 Image(systemName: folded ? "chevron.right" : "chevron.down").font(.system(size: 7, weight: .bold)).frame(width: 8)
-                Text(group.name).fontWeight(.semibold)
+                Text(group.name).fontWeight(.semibold).layoutPriority(1)
+                if let branch = group.folder.flatMap({ store.branches[$0] }) {
+                    Image(systemName: "arrow.triangle.branch").font(.system(size: 8))
+                    Text(branch).truncationMode(.middle)
+                }
                 if folded { Text(Self.summary(of: group, preferences.folding)).foregroundStyle(.tertiary) }
             }
             .font(.caption).foregroundStyle(.secondary).lineLimit(1)

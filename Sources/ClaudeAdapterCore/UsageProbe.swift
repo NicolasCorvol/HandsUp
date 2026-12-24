@@ -8,7 +8,7 @@ public final class UsageProbe: @unchecked Sendable {
     /// and this folder is how the adapter tells it apart from a real agent.
     public static let folder = StateDirectory.supportURL.appendingPathComponent("probe", isDirectory: true)
 
-    private static let interval: TimeInterval = 120
+    private static let interval: TimeInterval = 180
     private let output = UsageDirectory()
     private let queue = DispatchQueue(label: "usage")
     private var schedule = Schedule(interval: UsageProbe.interval)

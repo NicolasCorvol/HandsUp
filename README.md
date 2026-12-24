@@ -24,6 +24,9 @@ Optional: `scripts/launch-with-claude.sh install` makes HandsUp open with Claude
 - **Arrow in the corner:** tuck the window into a strip of heads.
 - **Arrow on an agent, or a project's name:** fold it. It comes back when its state changes.
 - **Right-click an agent:** rename it, change its colour or its project's character.
+- **Moon at the bottom:** pause pop-ups.
+- **Right-click the hand in the menu bar:** fold finished agents, let the Mac sleep.
+- **While you are away:** the Mac stays awake as long as an agent works, and you are reminded every five minutes of one that waits for you.
 - **Wheel at the bottom:** how much of your Claude plan is used.
 
 ## Good to know

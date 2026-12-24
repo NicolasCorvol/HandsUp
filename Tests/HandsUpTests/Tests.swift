@@ -226,3 +226,25 @@ func drawsSheet() throws {
     folding.foldFinished(agents)
     #expect(folding.isFolded(agents[0]) && !folding.isFolded(agents[1]))
 }
+
+@Test func remindsEveryFiveMinutesWhileWaiting() {
+    let agent = AgentRecord(source: "t", id: "a", title: "", folder: nil, state: .asking, since: 1000, pid: nil, open: nil)
+    func at(_ seconds: Double) -> Set<String> { reminders([agent], now: Date(timeIntervalSince1970: 1000 + seconds)) }
+    #expect(at(299).isEmpty && at(300).count == 1)
+    #expect(at(300) == at(599) && at(300) != at(600))
+}
+
+@Test func readsTheBranchOfAFolder() throws {
+    let root = try temporaryFolder()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let git = root.appendingPathComponent("repo/.git")
+    let worktree = root.appendingPathComponent("tree")
+    for folder in [git.appendingPathComponent("worktrees/tree"), root.appendingPathComponent("repo/sub"), worktree] {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+    try Data("ref: refs/heads/feature/x\n".utf8).write(to: git.appendingPathComponent("HEAD"))
+    try Data("0123456789abcdef\n".utf8).write(to: git.appendingPathComponent("worktrees/tree/HEAD"))
+    try Data("gitdir: ../repo/.git/worktrees/tree\n".utf8).write(to: worktree.appendingPathComponent(".git"))
+    #expect(gitBranch(of: root.appendingPathComponent("repo/sub").path) == "feature/x")
+    #expect(gitBranch(of: worktree.path) == "0123456")
+}
