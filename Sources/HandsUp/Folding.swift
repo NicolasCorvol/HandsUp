@@ -17,7 +17,7 @@ struct Folding: Codable, Equatable {
     }
 
     mutating func foldFinished(_ current: [AgentRecord]) {
-        for agent in current where agent.state == .done { agents[agent.key] = agent.state }
+        for agent in current where agent.state == .done && !agent.isAwaitingTasks { agents[agent.key] = agent.state }
     }
 
     mutating func toggle(project: String, agents members: [AgentRecord]) {

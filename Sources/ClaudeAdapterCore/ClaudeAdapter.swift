@@ -9,6 +9,7 @@ public final class ClaudeAdapter {
 
     private let sessionsURL: URL
     private let output: StateDirectory
+    private let tasks: BackgroundTasks
     private let processes = ProcessInspector()
     private let windowsFor: (Editor) -> EditorWindows
     private var hosts: [Int32: Host] = [:]
@@ -26,10 +27,11 @@ public final class ClaudeAdapter {
         self.init(sessionsURL: root.appendingPathComponent("sessions"), output: StateDirectory())
     }
 
-    init(sessionsURL: URL, output: StateDirectory,
+    init(sessionsURL: URL, output: StateDirectory, tasks: BackgroundTasks = BackgroundTasks(),
          windowsFor: @escaping (Editor) -> EditorWindows = { EditorWindows(editor: $0) }) {
         self.sessionsURL = sessionsURL
         self.output = output
+        self.tasks = tasks
         self.windowsFor = windowsFor
     }
 
@@ -87,10 +89,13 @@ public final class ClaudeAdapter {
         let open = openSteps(for: session, host: host(of: session))
         // The folder open in the editor, when there is one, rather than a subfolder of it.
         let project = open?.first?.path.flatMap { $0.hasSuffix(".code-workspace") ? nil : $0 } ?? session.cwd
+        let state = session.agentStatus
+        let started = Date(timeIntervalSince1970: (session.startedAt ?? 0) / 1000)
         return AgentRecord(source: Self.source, id: session.sessionId,
                            title: session.name.flatMap { $0.isEmpty ? nil : String($0.prefix(200)) } ?? folderName ?? "Claude Code",
-                           folder: project, state: session.agentStatus,
-                           since: (changed / 1000).rounded(), pid: session.pid, open: open)
+                           folder: project, state: state,
+                           since: (changed / 1000).rounded(), pid: session.pid, open: open,
+                           background: state == .done ? tasks.count(of: session.sessionId, startedAt: started) : nil)
     }
 
     func openSteps(for session: ClaudeSession, host: Host) -> [OpenStep]? {

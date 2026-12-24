@@ -213,13 +213,41 @@ func refusesAnythingButATerminalDevice(tty: String) {
     #expect(AgentPreferences().color(for: agents[0]) == AgentColor.all[3])
 }
 
+@Test func countsTheTasksLeftRunningWhenAnAgentStops() throws {
+    let root = try temporaryFolder()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let tasks = BackgroundTasks(url: root.appendingPathComponent("background"))
+    let output = StateDirectory(url: root.appendingPathComponent("agents"))
+    try Data(#"{"pid":\#(getpid()),"sessionId":"abc","status":"idle","promptedAt":1,"startedAt":1000}"#.utf8)
+        .write(to: root.appendingPathComponent("1.json"))
+    let adapter = ClaudeAdapter(sessionsURL: root, output: output, tasks: tasks)
+    try adapter.start()
+    func stop(_ list: String) throws -> AgentRecord {
+        tasks.record(Data(#"{"hook_event_name":"Stop","session_id":"abc","background_tasks":[\#(list)]}"#.utf8))
+        adapter.refresh()
+        return try #require(output.load().first)
+    }
+
+    let running = try stop(#"{"id":"1"},{"id":"2"}"#)
+    #expect(running.background == 2 && running.isAwaitingTasks && running.label == "Replied · 2 running")
+    var folding = Folding()
+    folding.foldFinished([running])
+    #expect(!folding.isFolded(running))
+    // Left by an earlier process of the same conversation.
+    #expect(tasks.count(of: "abc", startedAt: Date() + 60) == nil)
+
+    let done = try stop("")
+    #expect(done.background == nil && done.label == "Done")
+}
+
 /// Set HANDSUP_SHEET to a file path to get a picture of every creature in every state.
 @MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["HANDSUP_SHEET"] != nil))
 func drawsSheet() throws {
     let sheet = VStack { ForEach(Creature.all) { creature in
         HStack { ForEach(Array(AgentStatus.allCases.dropLast().enumerated()), id: \.offset) { index, status in
             Face(creature: creature, color: AgentColor.all[index], status: status)
-        } }
+        }
+        Face(creature: creature, color: AgentColor.all[5], status: .done, awaiting: true) }
     } }.padding().background(Color(white: 0.15))
     let renderer = ImageRenderer(content: sheet)
     renderer.scale = 4

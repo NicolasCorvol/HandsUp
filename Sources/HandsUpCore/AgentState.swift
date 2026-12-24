@@ -51,9 +51,11 @@ public struct AgentRecord: Codable, Equatable, Identifiable, Sendable {
     /// If present, the record is ignored once this process is gone.
     public var pid: Int32?
     public var open: [OpenStep]?
+    /// Tasks still running in the background when `state` was entered.
+    public var background: Int?
 
     public init(source: String, id: String, title: String, folder: String?, state: AgentStatus,
-                since: Double, pid: Int32?, open: [OpenStep]?) {
+                since: Double, pid: Int32?, open: [OpenStep]?, background: Int? = nil) {
         self.version = Self.currentVersion
         self.source = source
         self.id = id
@@ -63,7 +65,11 @@ public struct AgentRecord: Codable, Equatable, Identifiable, Sendable {
         self.since = since
         self.pid = pid
         self.open = open
+        self.background = background
     }
+
+    /// It has answered, but will come back when a task ends.
+    public var isAwaitingTasks: Bool { state == .done && (background ?? 0) > 0 }
 
     /// Unique across sources.
     public var key: String { source + "/" + id }

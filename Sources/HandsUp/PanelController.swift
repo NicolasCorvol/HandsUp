@@ -70,7 +70,8 @@ final class PanelController: NSObject, NSWindowDelegate {
             unfold()
         } else {
             updateLayout()
-            if isReminder, !isPaused { blink() }
+            // Each new answer or request shows, also in a window that is already open.
+            if isNews || isReminder, !isPaused { blink() }
         }
     }
 

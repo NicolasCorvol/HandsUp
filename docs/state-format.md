@@ -28,6 +28,7 @@ HandsUp shows whatever it finds in `~/Library/Application Support/HandsUp/agents
 | `folder` | no | Project folder. Agents are grouped by it. |
 | `state` | yes | `working`, `needs_approval`, `asking`, `done` or `idle` (nothing asked yet). Anything else is shown as unknown. |
 | `since` | yes | Unix time in seconds at which the state began. A new value with `needs_approval`, `asking` or `done` brings the window back. |
+| `background` | no | Number of tasks still running. With `done`, shown as Replied. |
 | `pid` | no | The agent is hidden once this process is gone. **End Session** sends it `SIGINT`, then `SIGTERM` if it is still there 3 seconds later. |
 | `open` | no | What a click does, in order. |
 

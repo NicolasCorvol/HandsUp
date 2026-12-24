@@ -36,9 +36,13 @@ struct AgentList: View {
             (text as NSString).size(withAttributes: [.font: NSFont.preferredFont(forTextStyle: style)]).width
         }
         let titles = visible.map { agent -> CGFloat in
-            guard folding.isFolded(agent) else { return width(preferences.title(for: agent), .callout) }
+            guard folding.isFolded(agent) else {
+                // The number of tasks makes the state longer than a short title.
+                let state = agent.isAwaitingTasks ? [agent.label, agent.duration(at: Date())].compactMap { $0 }.joined(separator: " · ") : ""
+                return max(width(preferences.title(for: agent), .callout), width(state, .caption1))
+            }
             // A folded row has its title and state side by side, and no character.
-            let state = [agent.state.shortLabel, agent.duration(at: Date())].compactMap { $0 }.joined(separator: " · ")
+            let state = [agent.shortLabel, agent.duration(at: Date())].compactMap { $0 }.joined(separator: " · ")
             return width(preferences.title(for: agent), .caption1) + width(state, .caption1) + 20 - Face.size
         }
         // A folded project's header also has to fit; it starts left of the titles.
@@ -66,10 +70,12 @@ struct AgentList: View {
     /// What a folded project says about its hidden agents, such as "2 working, 1 done".
     static func summary(of group: AgentGroup, _ folding: Folding) -> String {
         let hidden = group.agents.filter(folding.isHidden)
-        return AgentStatus.allCases.compactMap { status in
-            let count = hidden.filter { $0.state == status }.count
-            return count == 0 ? nil : "\(count) \(status.label.lowercased())"
-        }.joined(separator: ", ")
+        let counts = AgentStatus.allCases.flatMap { status -> [(Int, String)] in
+            let all = hidden.filter { $0.state == status }
+            let awaiting = all.filter(\.isAwaitingTasks).count
+            return [(awaiting, "replied"), (all.count - awaiting, status.label.lowercased())]
+        }
+        return counts.filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }.joined(separator: ", ")
     }
 
     @ObservedObject var store: AgentStore
@@ -105,7 +111,7 @@ struct AgentList: View {
                             .frame(width: horizontal ? Self.gap : nil, height: horizontal ? nil : Self.gap)
                     }
                     ForEach(group.agents) { agent in
-                        Face(creature: preferences.creature(for: group.folder), color: preferences.color(for: agent), status: agent.state)
+                        Face(creature: preferences.creature(for: group.folder), color: preferences.color(for: agent), status: agent.state, awaiting: agent.isAwaitingTasks)
                             .frame(width: horizontal ? Self.rowHeight : nil, height: horizontal ? nil : Self.rowHeight)
                     }
                 }
@@ -294,7 +300,7 @@ private struct AgentRow: View {
 
     private func content(@ViewBuilder title: () -> some View) -> some View {
         HStack(spacing: 8) {
-            Face(creature: preferences.creature(for: agent.folder), color: preferences.color(for: agent), status: agent.state)
+            Face(creature: preferences.creature(for: agent.folder), color: preferences.color(for: agent), status: agent.state, awaiting: agent.isAwaitingTasks)
             VStack(alignment: .leading, spacing: 1) {
                 title().font(.callout)
                 StatusLine(agent: agent)
@@ -369,7 +375,7 @@ private struct StatusLine: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 10)) { context in
-            Text([short ? agent.state.shortLabel : agent.state.label, agent.duration(at: context.date)].compactMap { $0 }.joined(separator: " · "))
+            Text([short ? agent.shortLabel : agent.label, agent.duration(at: context.date)].compactMap { $0 }.joined(separator: " · "))
                 .font(.caption).lineLimit(1)
                 .foregroundStyle(agent.state.needsYou ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
         }
@@ -458,6 +464,9 @@ private struct ColorMenu: View {
 }
 
 extension AgentRecord {
+    var label: String { isAwaitingTasks ? "Replied · \(background ?? 0) running" : state.label }
+    var shortLabel: String { isAwaitingTasks ? label : state.shortLabel }
+
     /// "4 min" or "2 h 05". Nothing under a minute, or when there is nothing to time.
     func duration(at date: Date) -> String? {
         guard state != .idle, state != .unknown, since > 0 else { return nil }

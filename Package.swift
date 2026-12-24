@@ -13,6 +13,7 @@ let package = Package(
         .target(name: "ClaudeAdapterCore", dependencies: ["HandsUpCore", "EditorSupport"]),
         .executableTarget(name: "handsup-adapter", dependencies: ["ClaudeAdapterCore"]),
         .executableTarget(name: "handsup-approval-hook", dependencies: ["ClaudeAdapterCore"]),
+        .executableTarget(name: "handsup-stop-hook", dependencies: ["ClaudeAdapterCore"]),
         // The menu bar app. Must not depend on ClaudeAdapterCore.
         .executableTarget(name: "HandsUp", dependencies: ["HandsUpCore"]),
         .testTarget(name: "HandsUpTests", dependencies: ["HandsUp", "HandsUpCore", "EditorSupport", "ClaudeAdapterCore"]),

@@ -8,10 +8,12 @@ struct Face: View {
     var creature: Creature
     var color: Color
     var status: AgentStatus
+    /// Done answering, with tasks still running: one hand up.
+    var awaiting = false
 
     var body: some View {
         Canvas { context, _ in
-            draw(creature.pixels(for: status), in: context)
+            draw(creature.pixels(for: awaiting ? .working : status), in: context)
             draw(pose, in: context)
         }
         .frame(width: Self.size, height: Self.size)
@@ -44,6 +46,17 @@ struct Face: View {
 
     /// Arms (`#`), eyes and mouth (`o`), cheeks (`R`) and mark (`M`), drawn over the body.
     private var pose: [String] {
+        if awaiting { return [
+            "", "", "",
+            ".............#",
+            ".............#",
+            "............##",
+            "....o....o....",
+            "....o....o....",
+            ".#............",
+            "#....o..o.....",
+            "......oo......",
+        ] }
         switch status {
         case .working: return [
             "", "", "", "", "", "", "",

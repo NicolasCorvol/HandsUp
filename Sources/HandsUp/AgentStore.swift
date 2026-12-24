@@ -79,7 +79,7 @@ final class AgentStore: ObservableObject {
     func end(_ agent: AgentRecord) {
         // Noted before the question: the process may leave while it is on screen.
         guard let started = agent.pid.flatMap(ProcessProbe.started) else { return }
-        if agent.state != .done, agent.state != .idle {
+        if agent.isAwaitingTasks || (agent.state != .done && agent.state != .idle) {
             let alert = NSAlert()
             alert.messageText = "End this session?"
             alert.informativeText = "“\(agent.title)” has not finished. What it is doing will be interrupted."
