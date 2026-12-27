@@ -19,6 +19,9 @@ static class Native
     [DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(int processId);
     [DllImport("user32.dll")] public static extern uint GetDoubleClickTime();
     [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr icon);
+    [DllImport("user32.dll")] public static extern bool RegisterHotKey(IntPtr window, int id, uint modifiers, uint key);
+    [DllImport("user32.dll")] public static extern bool UnregisterHotKey(IntPtr window, int id);
+    [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LastInputInfo info);
     [DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint flags);
     [DllImport("kernel32.dll")] public static extern bool AttachConsole(int processId);
     [DllImport("kernel32.dll", SetLastError = true)]
@@ -30,6 +33,16 @@ static class Native
     [DllImport("kernel32.dll")] static extern bool GetProcessTimes(IntPtr process, out long created, out long exited, out long kernel, out long user);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     static extern bool QueryFullProcessImageName(IntPtr process, uint flags, StringBuilder name, ref uint size);
+
+    [StructLayout(LayoutKind.Sequential)] struct LastInputInfo { public uint Size, Time; }
+
+    /// Le moment du dernier geste au clavier ou à la souris, sur le compteur de Windows.
+    public static uint LastInput()
+    {
+        var info = new LastInputInfo { Size = (uint)Marshal.SizeOf<LastInputInfo>() };
+        GetLastInputInfo(ref info);
+        return info.Time;
+    }
 
     const uint QueryLimitedInformation = 0x1000, StillActive = 259;
 

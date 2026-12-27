@@ -177,7 +177,8 @@ sealed class Preferences
         Save();
     }
 
-    /// Un personnage par projet et une couleur par conversation, différents tant qu'il en reste.
+    /// Un personnage par projet et une couleur par conversation, différents tant qu'il en reste. L'ordre
+    /// reçu compte : il doit être toujours le même.
     public void Assign(List<AgentGroup> groups)
     {
         foreach (var gone in automaticCreatures.Keys.Where(id => groups.All(group => group.Id != id)).ToList()) automaticCreatures.Remove(gone);

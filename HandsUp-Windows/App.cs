@@ -36,6 +36,8 @@ sealed class App : Application
     public List<AgentGroup> Groups { get; private set; } = [];
     public List<UsageLimit> Limits { get; private set; } = [];
     public Dictionary<string, string?> Branches { get; private set; } = [];
+    /// Ceux qui ont le droit de se faire remarquer.
+    List<Agent> Awake => [.. Agents.Where(agent => !agent.IsSnoozed)];
     public HashSet<string> Overdue { get; private set; } = [];
     public Approvals Approvals { get; } = new(Places.Instance);
 
@@ -44,10 +46,15 @@ sealed class App : Application
     readonly ClaudeSettings settings = new(Places.ClaudeSettings, Places.Program);
     readonly CancellationTokenSource stop = new();
     readonly EventWaitHandle reveal;
+    readonly Absence absence = new();
     PanelWindow panel = null!;
     Forms.NotifyIcon tray = null!;
-    System.Drawing.Icon calm = null!, waiting = null!, asleep = null!;
-    bool asking;
+    System.Drawing.Icon calm = null!, asleep = null!;
+    /// Une icône par nombre d'agents qui attendent, dessinée la première fois qu'elle sert.
+    readonly Dictionary<int, System.Drawing.Icon> waiting = [];
+    News? news;
+    HashSet<string>? reminded;
+    bool orderHeld, locked, asking;
 
     public App(EventWaitHandle reveal)
     {
@@ -60,7 +67,6 @@ sealed class App : Application
         base.OnStartup(e);
         panel = new PanelWindow(this);
         calm = TrayIcon(AgentStatus.Working);
-        waiting = TrayIcon(AgentStatus.NeedsApproval);
         asleep = TrayIcon(AgentStatus.Idle);
         tray = new Forms.NotifyIcon { Icon = calm, Text = "HandsUp", Visible = true };
         tray.MouseUp += (_, click) =>
@@ -78,18 +84,23 @@ sealed class App : Application
         ThreadPool.RegisterWaitForSingleObject(reveal, (_, _) => Dispatcher.BeginInvoke(panel.Reveal), null, -1, false);
         SystemEvents.UserPreferenceChanged += PreferenceChanged;
         SystemEvents.DisplaySettingsChanged += DisplayChanged;
+        SystemEvents.SessionSwitch += SessionSwitched;
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
         SystemEvents.UserPreferenceChanged -= PreferenceChanged;
         SystemEvents.DisplaySettingsChanged -= DisplayChanged;
+        SystemEvents.SessionSwitch -= SessionSwitched;
         stop.Cancel();
         tray.Dispose();
         base.OnExit(e);
     }
 
     void DisplayChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(panel.UpdateLayoutAndPlace);
+
+    void SessionSwitched(object sender, SessionSwitchEventArgs e) => Dispatcher.BeginInvoke(() =>
+        locked = e.Reason == SessionSwitchReason.SessionLock || (locked && e.Reason != SessionSwitchReason.SessionUnlock));
 
     void PreferenceChanged(object sender, UserPreferenceChangedEventArgs e) => Dispatcher.BeginInvoke(() =>
     {
@@ -108,17 +119,23 @@ sealed class App : Application
         var branches = agents.Select(agent => agent.Folder).OfType<string>().Distinct().ToDictionary(folder => folder, Git.Branch);
         var overdue = Reminders(agents, now);
         var dropped = Approvals.Update(agents, now);
-        if (!force && !dropped && agents.SequenceEqual(Agents) && limits.SequenceEqual(Limits) && overdue.SetEquals(Overdue)
+        var left = absence.Ended(Native.LastInput(), locked, now);
+        if (!force && !dropped && (!orderHeld || panel.HoldsOrder) && agents.SequenceEqual(Agents) && limits.SequenceEqual(Limits) && overdue.SetEquals(Overdue)
             && branches.Count == Branches.Count && !branches.Except(Branches).Any())
         {
             panel.UpdateDurations();
-            return;
         }
-        (Agents, Limits, Branches, Overdue) = (agents, limits, branches, overdue);
-        Groups = AgentGroup.From(agents);
-        Preferences.Assign(Groups);
-        Preferences.UnfoldChanged(Agents);
-        Changed();
+        else
+        {
+            (Agents, Limits, Branches, Overdue) = (agents, limits, branches, overdue);
+            var groups = AgentGroup.From(agents);
+            Preferences.Assign(groups);
+            orderHeld = panel.HoldsOrder;
+            Groups = AgentGroup.Arrange(groups, orderHeld ? Groups : null);
+            Preferences.UnfoldChanged(Agents);
+            Changed();
+        }
+        if (left is { } since) panel.Welcome(Recap.Of(Awake, since));
     }
 
     void Changed()
@@ -127,7 +144,12 @@ sealed class App : Application
         // Windows ne se met pas en veille de lui-même pendant qu'un agent travaille.
         const uint continuous = 0x80000000, systemRequired = 1;
         Native.SetThreadExecutionState(continuous | (!Preferences.SleepAllowed && Agents.Any(agent => agent.IsActive) ? systemRequired : 0));
-        panel.AgentsChanged();
+        // Ce qui arrive pendant une pause est montré quand elle finit.
+        var paused = Preferences.IsPaused;
+        news = paused ? News.Held(news, Awake) : News.After(news, Awake);
+        var isReminder = !paused && reminded != null && !Overdue.IsSubsetOf(reminded);
+        if (!paused || reminded == null) reminded = Overdue;
+        panel.AgentsChanged(news, isReminder);
     }
 
     /// Une entrée par agent qui attend depuis trop longtemps, et une nouvelle chaque fois que le délai
@@ -142,7 +164,7 @@ sealed class App : Application
         if (agent.Link is not { } link) return;
         try
         {
-            // Le clic donne à HandsUp le droit de passer devant ; il le cède à l'application Claude.
+            // Le clic ou le raccourci donne à HandsUp le droit de passer devant ; il le cède à l'application Claude.
             Native.AllowSetForegroundWindow(-1);
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(link) { UseShellExecute = true })?.Dispose();
         }
@@ -150,6 +172,12 @@ sealed class App : Application
         {
             tray.ShowBalloonTip(5000, "HandsUp", "L'application Claude n'a pas pu ouvrir cette conversation.", Forms.ToolTipIcon.Warning);
         }
+    }
+
+    /// Le raccourci. Si personne n'attend, il montre la fenêtre.
+    public void OpenLongestWaiting()
+    {
+        if (AgentGroup.LongestWaiting(Agents) is { } agent) Open(agent); else panel.Reveal();
     }
 
     /// Null : jusqu'à ce que l'utilisateur reprenne.
@@ -187,17 +215,36 @@ sealed class App : Application
     void UpdateTray()
     {
         var count = Agents.Count(agent => agent.CallsYou);
-        tray.Icon = count > 0 ? waiting : Preferences.IsPaused ? asleep : calm;
+        tray.Icon = count > 0 ? WaitingIcon(Math.Min(count, 10)) : Preferences.IsPaused ? asleep : calm;
         tray.Text = "HandsUp" + (count > 1 ? $" : {count} agents vous attendent" : count == 1 ? " : un agent vous attend" : Preferences.IsPaused ? " (en pause)" : "");
     }
 
-    static System.Drawing.Icon TrayIcon(AgentStatus status)
+    System.Drawing.Icon WaitingIcon(int count) =>
+        waiting.TryGetValue(count, out var icon) ? icon : waiting[count] = TrayIcon(AgentStatus.NeedsApproval, count > 9 ? "9+" : $"{count}");
+
+    /// Dessinée à la taille exacte de l'icône, souvent 16 pixels : réduite après coup, elle serait floue.
+    static System.Drawing.Icon TrayIcon(AgentStatus status, string? badge = null)
     {
-        var face = new Face(Creature.All[1], AgentColor.All[0].Brush, status, side: 28);
-        face.Measure(new Size(28, 28));
-        face.Arrange(new Rect(0, 0, 28, 28));
-        var image = new RenderTargetBitmap(28, 28, 96, 96, PixelFormats.Pbgra32);
-        image.Render(face);
+        var pixels = Forms.SystemInformation.SmallIconSize.Width;
+        var content = new Grid();
+        var scale = VisualTreeHelper.GetDpi(content).DpiScaleX;
+        var side = pixels / scale;
+        content.Children.Add(new Face(Creature.All[1], AgentColor.All[0].Brush, status, side: side));
+        if (badge != null)
+            content.Children.Add(new Border
+            {
+                Background = Theme.Orange, CornerRadius = new CornerRadius(side * 0.2), Height = Math.Round(pixels * 0.7) / scale, MinWidth = Math.Round(pixels * 0.6) / scale,
+                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
+                Child = new TextBlock
+                {
+                    Text = badge, FontFamily = new FontFamily("Segoe UI"), FontWeight = FontWeights.Bold, FontSize = side * 0.68, Foreground = Theme.White,
+                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, -side, 0, -side),
+                },
+            });
+        content.Measure(new Size(side, side));
+        content.Arrange(new Rect(0, 0, side, side));
+        var image = new RenderTargetBitmap(pixels, pixels, 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+        image.Render(content);
         var encoder = new PngBitmapEncoder { Frames = { BitmapFrame.Create(image) } };
         using var stream = new MemoryStream();
         encoder.Save(stream);
@@ -252,6 +299,8 @@ sealed class App : Application
     public ContextMenu MainMenu()
     {
         var menu = Theme.Menu();
+        menu.Add("Ouvrir la conversation qui attend", OpenLongestWaiting).InputGestureText =
+            panel.TakeHotKey() ? "Ctrl+Alt+H" : "Ctrl+Alt+H, déjà pris par un autre programme";
         menu.Add("Plier les agents terminés", FoldFinished);
         menu.Items.Add(new Separator());
         AddPauses(menu.Add("Pause : ne plus réapparaître" + (Preferences.PausedUntil is { } end ? $" (encore {Quiet.Left(end, DateTimeOffset.Now)})" : ""), check: Preferences.IsPaused));

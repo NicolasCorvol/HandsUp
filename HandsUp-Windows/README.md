@@ -21,14 +21,21 @@ Pour recompiler après une modification du code, quittez d'abord HandsUp.
 ## Utiliser
 
 - **Clic sur un agent** : ouvre sa conversation dans Claude.
+- **Ctrl+Alt+H**, depuis n'importe quel programme : ouvre la conversation qui vous attend depuis le plus longtemps. Si personne n'attend, montre la fenêtre. Si un autre programme utilise déjà ce raccourci, le menu le dit.
 - **Glisser** la fenêtre : la place où vous voulez. Elle s'en souvient.
 - **Flèche du coin** : replie la fenêtre en une bande de têtes contre le bord de l'écran.
 - **Flèche d'un agent, ou nom d'un projet** : le plie. Un agent se déplie quand son état change.
 - **Clic droit sur un agent** : le renommer, le mettre en sommeil, changer sa couleur ou le personnage du projet.
-- **Lune** : met la fenêtre en pause, pour 30 minutes, 1 heure, 2 heures, jusqu'à 9 h, jusqu'à l'heure que vous tapez (« 14h30 ») ou jusqu'à ce que vous repreniez. Elle ne revient plus d'elle-même, et le temps restant s'affiche à côté de la lune. À la fin d'une pause minutée, elle revient si quelque chose est arrivé.
+- **Lune** : met la fenêtre en pause, pour 30 minutes, 1 heure, 2 heures, jusqu'à 9 h, jusqu'à l'heure que vous tapez (« 14h30 ») ou jusqu'à ce que vous repreniez. Elle ne revient plus d'elle-même, et le temps restant s'affiche à côté de la lune. À la fin d'une pause minutée, elle revient si quelque chose est arrivé, sans confettis.
 - **Mettre en sommeil**, par un clic droit sur un agent ou sur le nom d'un projet, de 10 minutes à 2 heures ou jusqu'à 9 h : il reste dans la liste avec une petite lune, mais ne fait plus revenir la fenêtre et ne compte plus parmi ceux qui vous attendent. À son réveil, la fenêtre revient s'il a terminé ou s'il vous attend. « Réveiller » est dans le même menu.
 - **« … »**, ou l'icône près de l'horloge : les options, et Quitter.
-- **Pendant votre absence** : le PC ne se met pas en veille tant qu'un agent travaille (à décocher dans les options), et la fenêtre revient toutes les cinq minutes si un agent vous attend.
+- **Pendant votre absence** : le PC ne se met pas en veille tant qu'un agent travaille (à décocher dans les options), et la fenêtre revient toutes les cinq minutes si un agent vous attend. À votre retour, après cinq minutes sans clavier ni souris ou une session verrouillée, un bandeau résume ce qui s'est passé. Un clic le ferme.
+
+## Ce que fait la fenêtre
+
+- **Ordre** : ceux qui vous attendent passent en haut, le plus ancien d'abord. L'ordre ne change jamais tant que la souris est sur la fenêtre.
+- **Icône près de l'horloge** : elle porte le nombre d'agents qui vous attendent. Windows 11 la range souvent sous la petite flèche `^` : faites-la glisser à côté de l'horloge pour la voir toujours.
+- **Confettis** : quand au moins deux agents ont travaillé en même temps et que le dernier termine.
 
 | État affiché | Ce que cela veut dire |
 | --- | --- |
@@ -38,7 +45,7 @@ Pour recompiler après une modification du code, quittez d'abord HandsUp.
 | Pose une question | il attend votre réponse |
 | Prêt | conversation ouverte, rien n'a encore été demandé |
 
-Le personnage s'anime quand l'agent travaille, vous attend ou vient de terminer. Le reste du temps, ou si les animations sont désactivées dans Windows, il ne bouge pas.
+Le personnage s'anime quand l'agent travaille, vous attend ou vient de terminer. Le reste du temps, ou si les animations sont désactivées dans Windows, il ne bouge pas, et il n'y a pas de confettis.
 
 ## Les trois options à activer vous-même
 

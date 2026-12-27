@@ -16,6 +16,7 @@ sealed record Agent(string Key, string SessionId, string? HostId, string Title, 
     public bool CallsYou => NeedsYou && !IsSnoozed;
     /// L'agent a répondu, mais reprendra à la fin d'une tâche.
     public bool IsAwaitingTasks => State == AgentStatus.Done && Background > 0;
+    public bool IsFinished => State == AgentStatus.Done && !IsAwaitingTasks;
     public bool IsActive => State == AgentStatus.Working || Busy;
 
     /// Le lien que l'application Claude donne elle-même à une conversation. L'identifiant vient d'un
@@ -74,6 +75,25 @@ sealed record AgentGroup(string? Folder, List<Agent> Agents)
         [.. agents.GroupBy(agent => agent.Folder)
             .Select(group => new AgentGroup(group.Key, [.. group]))
             .OrderBy(group => group.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(group => group.Id, StringComparer.Ordinal)];
+
+    /// Du plus urgent au moins urgent : qui vous attend depuis le plus longtemps, puis tous les autres.
+    static double Rank(Agent agent) => !agent.CallsYou ? double.PositiveInfinity : agent.Since > 0 ? agent.Since : double.MaxValue;
+
+    /// Les urgences en haut, le reste dans l'ordre reçu. Avec `held`, l'ordre déjà affiché est gardé et
+    /// les nouveaux vont à la fin : rien ne doit changer de place sous la souris.
+    public static List<AgentGroup> Arrange(List<AgentGroup> groups, List<AgentGroup>? held = null)
+    {
+        if (held == null)
+            return [.. groups.Select(group => group with { Agents = [.. group.Agents.OrderBy(Rank)] }).OrderBy(group => group.Agents.Min(Rank))];
+        static int Place(int index) => index < 0 ? int.MaxValue : index;
+        var agents = held.SelectMany(group => group.Agents).Select(agent => agent.Key).ToList();
+        return [.. groups.Select(group => group with { Agents = [.. group.Agents.OrderBy(agent => Place(agents.IndexOf(agent.Key)))] })
+            .OrderBy(group => Place(held.FindIndex(old => old.Id == group.Id)))];
+    }
+
+    /// La conversation que le raccourci ouvre : celle qui attend depuis le plus longtemps, si un lien y mène.
+    public static Agent? LongestWaiting(IEnumerable<Agent> agents) =>
+        agents.Where(agent => agent.CallsYou && agent.Link != null).MinBy(Rank);
 }
 
 /// Lit la liste que Claude Code tient de ses propres sessions, sans rien y écrire. Ce format n'est
