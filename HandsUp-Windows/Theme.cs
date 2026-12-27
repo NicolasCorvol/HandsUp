@@ -12,7 +12,7 @@ static class Theme
 {
     public static bool Dark { get; private set; }
     public static Brush Panel = null!, Edge = null!, Text = null!, Secondary = null!, Tertiary = null!, Line = null!, Fill = null!,
-        Hover = null!, Alert = null!, AlertFill = null!, Accent = null!;
+        Hover = null!, Alert = null!, AlertFill = null!, Accent = null!, Sleep = null!;
     public static readonly Brush Orange = Solid(0xD96F00), Indigo = Solid(0x5856D6), Red = Solid(0xE5484D), White = Solid(0xFFFFFF);
     static readonly FontFamily Icons = new("Segoe Fluent Icons, Segoe MDL2 Assets");
     static ResourceDictionary? menuStyle;
@@ -33,6 +33,7 @@ static class Theme
         Alert = Solid(Dark ? 0xFF9F2E : 0xB85500);
         AlertFill = Solid(Dark ? 0x3D342A : 0xFBEFE2);
         Accent = Solid(Dark ? 0x4CA3FF : 0x0A74E0);
+        Sleep = Solid(Dark ? 0x9C9AF5 : 0x5856D6);
         menuStyle = null;
     }
 

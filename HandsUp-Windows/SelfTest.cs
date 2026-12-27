@@ -32,6 +32,7 @@ static class SelfTest
             Section("Sessions", () => Sessions(Path.Combine(folder, "sessions")));
             Section("Tâches de fond", () => Background(Path.Combine(folder, "tasks")));
             Section("Agents et préférences", () => Agents(folder));
+            Section("Pause et sommeil", () => Silence(Path.Combine(folder, "silence.json")));
             Section("Demandes", Requests);
             Section("Canal des demandes", () => Channel().GetAwaiter().GetResult());
             Section("Réglages de Claude Code", () => Settings(Path.Combine(folder, "settings")));
@@ -97,6 +98,11 @@ static class SelfTest
         Record("""{"hook_event_name":"Stop","session_id":"abc","background_tasks":[{"type":"subagent"},{"type":"shell"},{"type":"shell"}]}""");
         Check(tasks.Report("abc", 0) is { Count: 3, Agents: 1 }, "Stop note le nombre de tâches et d'agents");
         Check(tasks.Report("abc", DateTimeOffset.Now.AddMinutes(1).ToUnixTimeMilliseconds()) == null, "un relevé d'un tour précédent est ignoré");
+        var file = Path.Combine(folder, "abc.txt");
+        File.SetLastWriteTimeUtc(file, DateTime.UtcNow - BackgroundTasks.Lifetime + TimeSpan.FromMinutes(1));
+        Check(tasks.Report("abc", 0) != null, "un relevé de 29 minutes compte encore");
+        File.SetLastWriteTimeUtc(file, DateTime.UtcNow - BackgroundTasks.Lifetime);
+        Check(tasks.Report("abc", 0) == null, "un relevé de 30 minutes est oublié");
         Record("""{"hook_event_name":"UserPromptSubmit","session_id":"abc"}""");
         Check(tasks.Report("abc", 0) == null, "un nouveau message efface le relevé");
         Record("""{"hook_event_name":"Stop","session_id":"..\\..\\x","background_tasks":[{"type":"shell"}]}""");
@@ -132,6 +138,49 @@ static class SelfTest
         Check(!preferences.IsFolded(agents[0]) && !preferences.IsHidden(agents[0]) && preferences.IsHidden(agents[1]), "un agent se déplie quand son état change");
         preferences.Rename(agents[0], " ");
         Check(preferences.Title(agents[0]) == "Titre", "un titre vide rend le titre d'origine");
+
+        File.WriteAllText(path, """{"Titles":{"a":"Ancien"},"Colors":{"a":3},"Creatures":{"C:\\p":"Jelly"},"Paused":true,"SleepAllowed":true,"Silent":true,"Position":[1,2,3,4]}""");
+        preferences = Preferences.Load(path);
+        Check(preferences.IsPaused && preferences.PausedUntil == null && preferences.SleepAllowed && preferences.Title(agents[0]) == "Ancien" && preferences.ColorOf(agents[0]) == 3
+            && preferences.CreatureOf(@"C:\p").Id == "Jelly" && preferences.Position is [1, 2, 3, 4], "d'anciennes préférences sont relues sans perte");
+    }
+
+    static void Silence(string path)
+    {
+        var now = new DateTimeOffset(new DateTime(2026, 12, 24, 10, 0, 0));
+        Agent agent = Fake("a", AgentStatus.Asking, 1), other = Fake("b", AgentStatus.Asking, 2);
+        var preferences = Preferences.Load(path);
+        preferences.Pause(now.AddMinutes(30));
+        preferences.Snooze(agent, now.AddMinutes(10));
+        preferences = Preferences.Load(path);
+        Check(preferences.IsPaused && preferences.PausedUntil == now.AddMinutes(30) && preferences.SnoozeEnd(agent) == now.AddMinutes(10) && preferences.SnoozeEnd(other) == null, "pause et sommeil survivent à un redémarrage");
+        Check(!preferences.Expire(now.AddMinutes(9)) && preferences.Expire(now.AddMinutes(10)) && preferences.SnoozeEnd(agent) == null && preferences.IsPaused, "un agent se réveille à l'heure");
+        Check(preferences.Expire(now.AddMinutes(30)) && !preferences.IsPaused && !Preferences.Load(path).IsPaused && !preferences.Expire(now.AddDays(1)), "la pause finit à l'heure, une seule fois");
+        preferences.Pause(null);
+        Check(!preferences.Expire(now.AddYears(1)) && preferences.IsPaused && Preferences.Load(path).IsPaused, "sans heure de fin, elle dure jusqu'à la reprise");
+        preferences.Pause(now.AddHours(1));
+        preferences.Resume();
+        Check(!preferences.IsPaused, "reprendre met fin à toute pause");
+        preferences.Snooze(agent.Folder, now.AddHours(1));
+        preferences.Snooze(agent, now.AddHours(2));
+        Check(preferences.SnoozeEnd(other) == now.AddHours(1) && preferences.SnoozeEnd(agent) == now.AddHours(2), "un projet endort tous ses agents, la fin la plus tardive compte");
+        Check(preferences.ProjectSnoozeEnd(agent.Folder?.ToUpperInvariant()) == now.AddHours(1), "le même dossier en majuscules dort aussi");
+        preferences.Snooze(agent, null);
+        Check(preferences.SnoozeEnd(agent) == now.AddHours(1), "réveiller l'agent ne réveille pas le projet");
+        preferences.Snooze(agent.Folder, null);
+        Check(preferences.SnoozeEnd(agent) == null, "réveiller le projet");
+
+        List<Agent> asleep = [agent with { IsSnoozed = true }, other];
+        Check(App.Reminders(asleep, now).All(late => late.StartsWith("b ")), "un agent en sommeil n'est pas rappelé");
+
+        DateTime At(int day, int hour, int minute = 0) => new(2026, 12, day, hour, minute, 0);
+        Check(Quiet.NextNine(At(24, 23, 30)) == At(25, 9) && Quiet.NextNine(At(24, 1, 41)) == At(24, 9) && Quiet.NextNine(At(24, 9)) == At(25, 9), "9 h : ce matin ou demain");
+        foreach (var (text, hour, minute) in new[] { ("14h30", 14, 30), ("14:30", 14, 30), ("14.30", 14, 30), ("1430", 14, 30), ("14H30min", 14, 30), (" 14 h 5 ", 14, 5), ("14", 14, 0), ("14h", 14, 0), ("930", 9, 30), ("0h", 0, 0) })
+            Check(Quiet.NextTime(text, At(23, 23, 59)) == At(24, hour, minute), $"« {text} » est une heure");
+        Check(new[] { "", " ", "24", "24:00", "14:60", "14h61", "abc", "9am", "1:2:3", ":30", "12345", "-5", "١٤" }.All(text => Quiet.NextTime(text, At(24, 10)) == null), "le reste n'en est pas une");
+        Check(Quiet.NextTime("14h30", At(24, 10)) == At(24, 14, 30) && Quiet.NextTime("14h30", At(24, 16)) == At(25, 14, 30) && Quiet.NextTime("14h30", At(24, 14, 30)) == At(25, 14, 30), "aujourd'hui si elle est à venir, sinon demain");
+        Check(Quiet.Left(At(24, 10, 24), At(24, 10)) == "24 min" && Quiet.Left(At(24, 11, 5), At(24, 10)) == "1 h 05" && Quiet.Left(At(24, 10), At(24, 10)) == "1 min" && Quiet.Left(At(24, 11), At(24, 10).AddSeconds(1)) == "1 h 00", "temps restant");
+        Check(Quiet.Describe(At(24, 14, 30), At(24, 10)) == "14:30" && Quiet.Describe(At(25, 9), At(24, 10)) == "demain à 09:00" && Quiet.Describe(At(26, 9), At(24, 10)) == "26/12 à 09:00", "heure de fin en toutes lettres");
     }
 
     static byte[] Input(string tool, string fields, string more = "") =>
