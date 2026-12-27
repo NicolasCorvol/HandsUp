@@ -18,6 +18,9 @@ struct Creature: Identifiable {
         var growing: [String]
         var flowering: [String]
         var wilted: [String]
+        var swaying: [String]
+        var bud: [String]
+        var opening: [String]
     }
 
     static func named(_ id: String?) -> Creature? { all.first { $0.id == id } }
@@ -33,12 +36,18 @@ struct Creature: Identifiable {
     private static let sprout = Plant(
         growing: ["......LL......", ".....LL.......", "......L......."],
         flowering: [".....R.R......", "......Y.......", ".....RLR......"],
-        wilted: ["..............", ".....LLL......", "......L.L....."])
+        wilted: ["..............", ".....LLL......", "......L.L....."],
+        swaying: [".....LL.......", "......LL......", "......L......."],
+        bud: ["..............", "......R.......", "......L......."],
+        opening: ["......R.......", ".....RYR......", "......L......."])
 
     private static let leaves = Plant(
         growing: ["....L..L..L...", "....LL.L.LL...", ".....LLLL....."],
         flowering: ["...R.R..R.R...", "....Y.LL.Y....", "...RLRLLRLR..."],
-        wilted: ["..............", "...LL....LL...", "....LLLLLL...."])
+        wilted: ["..............", "...LL....LL...", "....LLLLLL...."],
+        swaying: ["...L..L..L....", "...LL.L.LL....", ".....LLLL....."],
+        bud: ["..............", "....R....R....", "....LLLLLL...."],
+        opening: ["....R....R....", "...RYR..RYR...", "....LLLLLL...."])
 
     static let all: [Creature] = [
         Creature(id: "Sprout Ghost", plant: sprout, body: [

@@ -10,15 +10,42 @@ struct Face: View {
     var status: AgentStatus
     /// Done answering, with tasks still running: one hand up.
     var awaiting = false
+    var since: Double = 0
+    var animated = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Canvas { context, _ in
-            draw(creature.pixels(for: awaiting ? .working : status), in: context)
-            draw(pose, in: context)
+        Group {
+            if animated && !reduceMotion && status == .done && !awaiting && since > 0
+                && Date().timeIntervalSince1970 - since < Double(FaceAnimation.joySteps) * FaceAnimation.stepDuration {
+                // A finite schedule lets the one-time celebration end without leaving a timer running.
+                TimelineView(.explicit((0...12).map { Date().addingTimeInterval(Double($0) * FaceAnimation.stepDuration) })) { timeline in
+                    picture(at: timeline.date)
+                }
+            } else if animated && !reduceMotion && (status == .working || status.needsYou) {
+                TimelineView(.periodic(from: .now, by: FaceAnimation.stepDuration)) { timeline in
+                    picture(at: timeline.date)
+                }
+            } else {
+                picture(at: nil)
+            }
         }
         .frame(width: Self.size, height: Self.size)
         .opacity(status == .idle || status == .unknown ? 0.55 : 1)
         .accessibilityHidden(true)
+    }
+
+    private func picture(at date: Date?) -> some View {
+        Canvas { context, _ in
+            if let date, let step = FaceAnimation.step(status: status, awaiting: awaiting, since: since, at: date) {
+                for layer in FaceAnimation.frame(status: status, step: step).layers(for: creature) {
+                    draw(layer, in: context)
+                }
+            } else {
+                draw(creature.pixels(for: awaiting ? .working : status), in: context)
+                draw(pose, in: context)
+            }
+        }
     }
 
     private func draw(_ pixels: [String], in context: GraphicsContext) {

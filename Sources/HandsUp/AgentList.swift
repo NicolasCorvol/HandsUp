@@ -115,7 +115,9 @@ struct AgentList: View {
                             .frame(width: horizontal ? Self.gap : nil, height: horizontal ? nil : Self.gap)
                     }
                     ForEach(group.agents) { agent in
-                        Face(creature: preferences.creature(for: group.folder), color: preferences.color(for: agent), status: agent.state, awaiting: agent.isAwaitingTasks)
+                        Face(creature: preferences.creature(for: group.folder), color: preferences.color(for: agent),
+                             status: agent.state, awaiting: agent.isAwaitingTasks, since: agent.since,
+                             animated: !quiet.isSnoozed(agent))
                             .frame(width: horizontal ? Self.rowHeight : nil, height: horizontal ? nil : Self.rowHeight)
                     }
                 }
@@ -316,7 +318,9 @@ private struct AgentRow: View {
 
     private func content(@ViewBuilder title: () -> some View) -> some View {
         HStack(spacing: 8) {
-            Face(creature: preferences.creature(for: agent.folder), color: preferences.color(for: agent), status: agent.state, awaiting: agent.isAwaitingTasks)
+            Face(creature: preferences.creature(for: agent.folder), color: preferences.color(for: agent),
+                 status: agent.state, awaiting: agent.isAwaitingTasks, since: agent.since,
+                 animated: !quiet.isSnoozed(agent))
             VStack(alignment: .leading, spacing: 1) {
                 title().font(.callout)
                 StatusLine(agent: agent)

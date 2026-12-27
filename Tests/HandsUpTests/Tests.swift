@@ -185,6 +185,25 @@ func refusesAnythingButATerminalDevice(tty: String) {
     }
 }
 
+@Test func animatedFacesFitTheGridAndStopAfterCelebrating() {
+    for creature in Creature.all {
+        for (status, count) in [(AgentStatus.working, FaceAnimation.loopSteps),
+                                (.needsApproval, FaceAnimation.loopSteps),
+                                (.asking, FaceAnimation.loopSteps),
+                                (.done, FaceAnimation.joySteps)] {
+            for step in 0..<count {
+                let layers = FaceAnimation.frame(status: status, step: step).layers(for: creature)
+                #expect(layers.allSatisfy { $0.count <= 14 && $0.allSatisfy { $0.count <= 14 } })
+            }
+        }
+    }
+    let start = Date(timeIntervalSince1970: 2_000_000_000)
+    #expect(FaceAnimation.step(status: .done, awaiting: false, since: start.timeIntervalSince1970, at: start) == 0)
+    #expect(FaceAnimation.step(status: .done, awaiting: false, since: start.timeIntervalSince1970,
+                               at: start.addingTimeInterval(2.75)) == nil)
+    #expect(FaceAnimation.step(status: .done, awaiting: true, since: start.timeIntervalSince1970, at: start) == nil)
+}
+
 @Test func projectsGetDifferentCreaturesAndTheirAgentsDifferentColours() {
     let groups = Creature.all.indices.map { project in
         AgentGroup(folder: "/test-\(UUID().uuidString)", agents: AgentColor.all.indices.map {
