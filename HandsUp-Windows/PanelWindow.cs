@@ -24,6 +24,8 @@ sealed class PanelWindow : Window
     readonly App app;
     readonly Grid root = new();
     readonly List<(TextBlock Text, Agent Agent, bool Brief)> durations = [];
+    /// Le temps de pause qui reste, à côté de la lune.
+    TextBlock? pauseLeft;
     bool tucked, showingUsage;
     ScreenEdge edge = ScreenEdge.Right;
     /// Conversation dont le titre est en cours de modification.
@@ -83,18 +85,18 @@ sealed class PanelWindow : Window
     public void AgentsChanged()
     {
         // La date fait partie de la clé : une deuxième question du même agent est un nouveau signal.
-        var signals = app.Agents.Where(agent => agent.NeedsYou || agent.State == AgentStatus.Done).Select(agent => $"{agent.Key} {agent.Since}").ToHashSet();
-        // Ce qui était déjà là au lancement n'est pas une nouvelle.
-        var isNews = signalled != null && !signals.IsSubsetOf(signalled);
-        signalled = signals;
-        var isReminder = reminded != null && !app.Overdue.IsSubsetOf(reminded);
-        reminded = app.Overdue;
-        var isLow = NewLowAllowance();
-        var paused = app.Preferences.Paused;
-        if (tucked && !paused && !dragging && (isNews || isLow || isReminder)) { Unfold(); return; }
+        var signals = app.Agents.Where(agent => !agent.IsSnoozed && (agent.NeedsYou || agent.State == AgentStatus.Done)).Select(agent => $"{agent.Key} {agent.Since}").ToHashSet();
+        // Ce qui était déjà là au lancement n'est pas une nouvelle. Ce qui arrive pendant une pause est montré quand elle finit.
+        var paused = app.Preferences.IsPaused;
+        var isNews = !paused && signalled != null && !signals.IsSubsetOf(signalled);
+        var isReminder = !paused && reminded != null && !app.Overdue.IsSubsetOf(reminded);
+        var isLow = !paused && NewLowAllowance();
+        if (!paused || signalled == null) signalled = signals;
+        if (!paused || reminded == null) reminded = app.Overdue;
+        if (tucked && !dragging && (isNews || isLow || isReminder)) { Unfold(); return; }
         UpdateLayoutAndPlace();
         // Une nouveauté se voit aussi dans une fenêtre déjà ouverte.
-        if ((isNews || isReminder) && !paused) Blink();
+        if (isNews || isReminder) Blink();
     }
 
     /// Appelé deux fois par seconde : seules les durées ont pu changer.
@@ -107,6 +109,11 @@ sealed class PanelWindow : Window
             var line = agent.StatusLine(DateTimeOffset.Now, brief);
             if (text.Text == line) continue;
             text.Text = line;
+            changed = true;
+        }
+        if (pauseLeft != null && PauseLeft() is { } left && pauseLeft.Text != left)
+        {
+            pauseLeft.Text = left;
             changed = true;
         }
         if (changed && !dragging) Place();
@@ -302,6 +309,7 @@ sealed class PanelWindow : Window
     void Render()
     {
         durations.Clear();
+        pauseLeft = null;
         renamingBox = null;
         root.Children.Clear();
         Resources[typeof(ToolTip)] = Theme.ToolTipStyle();
@@ -362,7 +370,7 @@ sealed class PanelWindow : Window
     }
 
     Face FaceOf(Agent agent) =>
-        new(app.Preferences.CreatureOf(agent.Folder), AgentColor.All[app.Preferences.ColorOf(agent)].Brush, agent.State, agent.IsAwaitingTasks, since: agent.Since);
+        new(app.Preferences.CreatureOf(agent.Folder).Dressed(DateTime.Today), AgentColor.All[app.Preferences.ColorOf(agent)].Brush, agent.State, agent.IsAwaitingTasks, since: agent.IsSnoozed ? null : agent.Since);
 
     FrameworkElement List()
     {
@@ -416,6 +424,13 @@ sealed class PanelWindow : Window
             text.Margin = new Thickness(6, 0, 0, 0);
             line.Children.Add(text);
         }
+        var asleep = app.Preferences.ProjectSnoozeEnd(group.Folder);
+        if (asleep != null)
+        {
+            var moon = Moon();
+            moon.Margin = new Thickness(7, 1, 0, 0);
+            line.Children.Add(moon);
+        }
         var button = Theme.Button(line, () =>
         {
             // Le deuxième clic d'un double-clic annulerait le premier.
@@ -423,13 +438,15 @@ sealed class PanelWindow : Window
             lastFold = (group.Id, Environment.TickCount64);
             app.Preferences.ToggleFold(group);
             UpdateLayoutAndPlace();
-        }, $"{(folded ? "Déplier" : "Plier")} {group.Name}");
-        button.ToolTip = group.Folder;
+        }, $"{(folded ? "Déplier" : "Plier")} {group.Name}{(asleep != null ? ", en sommeil" : "")}");
+        button.ToolTip = asleep is { } end ? $"{group.Folder}\nProjet en sommeil jusqu'à {Quiet.Describe(end.LocalDateTime, DateTime.Now)}".Trim() : group.Folder;
         button.MouseRightButtonUp += (_, e) =>
         {
             e.Handled = true;
             var menu = Theme.Menu();
             AddCreatures(menu, group.Folder);
+            menu.Items.Add(new Separator());
+            app.AddSnoozes(menu.Add("Mettre le projet en sommeil"), group.Folder);
             Show(menu);
         };
         return button;
@@ -487,17 +504,36 @@ sealed class PanelWindow : Window
         else
         {
             texts.Children.Add(Theme.Label(app.Preferences.Title(agent), 13, Theme.Text));
-            var button = Theme.Button(line, () => app.Open(agent), $"Ouvrir {app.Preferences.Title(agent)}, {agent.Label}", 8);
+            var button = Theme.Button(line, () => app.Open(agent), Opening(agent), 8);
             button.ToolTip = Help(agent);
             button.MouseRightButtonUp += (_, e) => { e.Handled = true; Show(AgentMenu(agent)); };
             row = button;
         }
         texts.Children.Add(Status(agent, brief: false));
-        return WithArrow(row, "\uE70D", "Plier", () => ToggleFold(agent));
+        var grid = WithArrow(row, "\uE70D", "Plier", () => ToggleFold(agent));
+        if (agent.IsSnoozed)
+        {
+            // Sous la flèche, là où la ligne est toujours vide.
+            var moon = Moon();
+            (moon.HorizontalAlignment, moon.VerticalAlignment, moon.Margin) = (HorizontalAlignment.Right, VerticalAlignment.Bottom, new Thickness(0, 0, 7, 6));
+            grid.Children.Add(moon);
+        }
+        return grid;
     }
 
+    /// Le signe d'un agent ou d'un projet en sommeil. Les clics passent au travers.
+    static TextBlock Moon()
+    {
+        var moon = Theme.Icon("\uE708", 10, Theme.Sleep);
+        moon.IsHitTestVisible = false;
+        return moon;
+    }
+
+    string Opening(Agent agent) => $"Ouvrir {app.Preferences.Title(agent)}, {agent.Label}{(agent.IsSnoozed ? ", en sommeil" : "")}";
+
     string Help(Agent agent) => app.Preferences.Title(agent)
-        + (agent.Link == null ? "\nCette conversation n'est pas dans l'application Claude : un clic ne peut pas l'ouvrir." : "");
+        + (agent.Link == null ? "\nCette conversation n'est pas dans l'application Claude : un clic ne peut pas l'ouvrir." : "")
+        + (app.Preferences.SnoozeEnd(agent) is { } end ? $"\nEn sommeil jusqu'à {Quiet.Describe(end.LocalDateTime, DateTime.Now)}" : "");
 
     /// Un agent plié : titre et état sur une ligne, sans personnage. Un clic ouvre la conversation, un
     /// double-clic déplie.
@@ -508,6 +544,13 @@ sealed class PanelWindow : Window
         status.Margin = new Thickness(12, 0, 0, 0);
         DockPanel.SetDock(status, Dock.Right);
         line.Children.Add(status);
+        if (agent.IsSnoozed)
+        {
+            var moon = Moon();
+            moon.Margin = new Thickness(10, 0, -6, 0);
+            DockPanel.SetDock(moon, Dock.Right);
+            line.Children.Add(moon);
+        }
         var title = Theme.Label(app.Preferences.Title(agent), 11.5, Theme.Text);
         title.MaxWidth = 170;
         title.HorizontalAlignment = HorizontalAlignment.Left;
@@ -523,7 +566,7 @@ sealed class PanelWindow : Window
             timer.Tick += (_, _) => { timer.Stop(); pendingOpen = null; app.Open(agent); };
             pendingOpen = (agent.Key, timer);
             timer.Start();
-        }, $"Ouvrir {app.Preferences.Title(agent)}, {agent.Label}");
+        }, Opening(agent));
         button.ToolTip = Help(agent);
         button.MouseRightButtonUp += (_, e) =>
         {
@@ -532,6 +575,7 @@ sealed class PanelWindow : Window
             menu.Add("Déplier", () => ToggleFold(agent));
             // Une ligne pliée n'a pas la place d'écrire.
             menu.Add("Renommer…", () => { app.Preferences.ToggleFold(agent); StartRenaming(agent); });
+            app.AddSnoozes(menu.Add("Mettre en sommeil"), agent);
             Show(menu);
         };
         return WithArrow(button, "\uE76C", "Déplier", () => ToggleFold(agent));
@@ -658,13 +702,20 @@ sealed class PanelWindow : Window
         panel.MouseRightButtonUp += (_, e) => { e.Handled = true; Show(app.MainMenu()); };
         panel.Children.Add(new Border { Height = 1, Background = Theme.Line, Margin = new Thickness(10, 3, 10, 0) });
         var line = new DockPanel { Height = 30, Margin = new Thickness(10, 0, 9, 0) };
-        var paused = app.Preferences.Paused;
+        var paused = app.Preferences.IsPaused;
         var moon = Theme.Button(new Border { Width = 22, Height = 22, Child = Theme.Icon("\uE708", 11, paused ? Theme.White : Theme.Secondary) },
-                                app.TogglePause, paused ? "Reprendre les réapparitions" : "Mettre en pause les réapparitions", 11, paused ? Theme.Indigo : Theme.Fill);
-        moon.ToolTip = paused ? "En pause : la fenêtre ne revient plus d'elle-même." : "Mettre en pause les réapparitions";
+                                () => { var menu = Theme.Menu(); app.AddPauses(menu); Show(menu); }, paused ? "En pause : reprendre ou changer" : "Mettre en pause les réapparitions", 11, paused ? Theme.Indigo : Theme.Fill);
+        moon.ToolTip = paused ? $"En pause {(app.Preferences.PausedUntil is { } end ? $"jusqu'à {Quiet.Describe(end.LocalDateTime, DateTime.Now)}" : "jusqu'à ce que vous repreniez")} : la fenêtre ne revient plus d'elle-même." : "Mettre en pause les réapparitions";
         moon.VerticalAlignment = VerticalAlignment.Center;
         DockPanel.SetDock(moon, Dock.Right);
         line.Children.Add(moon);
+        if (PauseLeft() is { } left)
+        {
+            pauseLeft = Theme.Label(left, 11, Theme.Secondary);
+            pauseLeft.Margin = new Thickness(4, 0, 6, 0);
+            DockPanel.SetDock(pauseLeft, Dock.Right);
+            line.Children.Add(pauseLeft);
+        }
         var gear = Theme.Button(new Border { Width = 22, Height = 22, Child = Theme.Icon("\uE712", 12, Theme.Secondary) }, () => Show(app.MainMenu()), "Options", 11);
         gear.ToolTip = "Options";
         gear.VerticalAlignment = VerticalAlignment.Center;
@@ -693,6 +744,8 @@ sealed class PanelWindow : Window
         if (showingUsage) foreach (var limit in limits) panel.Children.Add(Limit(limit));
         return panel;
     }
+
+    string? PauseLeft() => app.Preferences.PausedUntil is { } end ? Quiet.Left(end, DateTimeOffset.Now) : app.Preferences.Paused ? "En pause" : null;
 
     static Brush LimitColor(int percent) => percent >= 95 ? Theme.Red : percent >= 80 ? Theme.Orange : Theme.Accent;
 
@@ -737,11 +790,15 @@ sealed class PanelWindow : Window
 
     // Menus
 
+    /// Le programme qui avait le clavier avant le dernier menu.
+    public IntPtr BeforeMenu { get; private set; }
+
     /// Un menu ne se ferme sur un clic ailleurs que si sa fenêtre est au premier plan : elle y passe
     /// le temps du menu, puis rend la place.
     public void Show(ContextMenu menu)
     {
         var previous = Native.GetForegroundWindow();
+        if (previous != Handle) BeforeMenu = previous;
         Native.SetForegroundWindow(Handle);
         menu.PlacementTarget = this;
         menu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
@@ -758,6 +815,7 @@ sealed class PanelWindow : Window
         menu.Add("Plier", () => ToggleFold(agent));
         menu.Add("Plier tous les agents terminés", app.FoldFinished);
         menu.Add("Renommer…", () => StartRenaming(agent));
+        app.AddSnoozes(menu.Add("Mettre en sommeil"), agent);
         menu.Items.Add(new Separator());
         var colors = menu.Add("Couleur");
         var chosen = app.Preferences.Colors.TryGetValue(agent.Key, out var index) ? index : -1;

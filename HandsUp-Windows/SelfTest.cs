@@ -32,6 +32,7 @@ static class SelfTest
             Section("Sessions", () => Sessions(Path.Combine(folder, "sessions")));
             Section("Tâches de fond", () => Background(Path.Combine(folder, "tasks")));
             Section("Agents et préférences", () => Agents(folder));
+            Section("Pause et sommeil", () => Silence(Path.Combine(folder, "silence.json")));
             Section("Demandes", Requests);
             Section("Canal des demandes", () => Channel().GetAwaiter().GetResult());
             Section("Réglages de Claude Code", () => Settings(Path.Combine(folder, "settings")));
@@ -97,6 +98,11 @@ static class SelfTest
         Record("""{"hook_event_name":"Stop","session_id":"abc","background_tasks":[{"type":"subagent"},{"type":"shell"},{"type":"shell"}]}""");
         Check(tasks.Report("abc", 0) is { Count: 3, Agents: 1 }, "Stop note le nombre de tâches et d'agents");
         Check(tasks.Report("abc", DateTimeOffset.Now.AddMinutes(1).ToUnixTimeMilliseconds()) == null, "un relevé d'un tour précédent est ignoré");
+        var file = Path.Combine(folder, "abc.txt");
+        File.SetLastWriteTimeUtc(file, DateTime.UtcNow - BackgroundTasks.Lifetime + TimeSpan.FromMinutes(1));
+        Check(tasks.Report("abc", 0) != null, "un relevé de 29 minutes compte encore");
+        File.SetLastWriteTimeUtc(file, DateTime.UtcNow - BackgroundTasks.Lifetime);
+        Check(tasks.Report("abc", 0) == null, "un relevé de 30 minutes est oublié");
         Record("""{"hook_event_name":"UserPromptSubmit","session_id":"abc"}""");
         Check(tasks.Report("abc", 0) == null, "un nouveau message efface le relevé");
         Record("""{"hook_event_name":"Stop","session_id":"..\\..\\x","background_tasks":[{"type":"shell"}]}""");
@@ -132,6 +138,59 @@ static class SelfTest
         Check(!preferences.IsFolded(agents[0]) && !preferences.IsHidden(agents[0]) && preferences.IsHidden(agents[1]), "un agent se déplie quand son état change");
         preferences.Rename(agents[0], " ");
         Check(preferences.Title(agents[0]) == "Titre", "un titre vide rend le titre d'origine");
+
+        File.WriteAllText(path, """{"Titles":{"a":"Ancien"},"Colors":{"a":3},"Creatures":{"C:\\p":"Jelly"},"Paused":true,"SleepAllowed":true,"Silent":true,"Position":[1,2,3,4]}""");
+        preferences = Preferences.Load(path);
+        Check(preferences.IsPaused && preferences.PausedUntil == null && preferences.SleepAllowed && preferences.Title(agents[0]) == "Ancien" && preferences.ColorOf(agents[0]) == 3
+            && preferences.CreatureOf(@"C:\p").Id == "Jelly" && preferences.Position is [1, 2, 3, 4], "d'anciennes préférences sont relues sans perte");
+
+        preferences = Preferences.Load(Path.Combine(folder, "aucune.json"));
+        var projects = Enumerable.Range(0, Creature.All.Length + 1).Select(index => new AgentGroup($"p{index}", [])).ToList();
+        preferences.Assign(projects[..5]);
+        var first = projects[..5].Select(project => preferences.CreatureOf(project.Id)).ToList();
+        preferences.Assign(projects[..^1]);
+        Check(projects[..^1].Select(project => preferences.CreatureOf(project.Id)).ToHashSet().SetEquals(Creature.All), "chaque projet a son personnage, et tous servent");
+        Check(projects[..5].Select(project => preferences.CreatureOf(project.Id)).SequenceEqual(first), "un projet qui s'ouvre ne change pas celui des autres");
+        preferences.Assign(projects);
+        Check(Creature.All.Contains(preferences.CreatureOf(projects[^1].Id)), "un projet de trop en partage un");
+    }
+
+    static void Silence(string path)
+    {
+        var now = new DateTimeOffset(new DateTime(2026, 12, 24, 10, 0, 0));
+        Agent agent = Fake("a", AgentStatus.Asking, 1), other = Fake("b", AgentStatus.Asking, 2);
+        var preferences = Preferences.Load(path);
+        preferences.Pause(now.AddMinutes(30));
+        preferences.Snooze(agent, now.AddMinutes(10));
+        preferences = Preferences.Load(path);
+        Check(preferences.IsPaused && preferences.PausedUntil == now.AddMinutes(30) && preferences.SnoozeEnd(agent) == now.AddMinutes(10) && preferences.SnoozeEnd(other) == null, "pause et sommeil survivent à un redémarrage");
+        Check(!preferences.Expire(now.AddMinutes(9)) && preferences.Expire(now.AddMinutes(10)) && preferences.SnoozeEnd(agent) == null && preferences.IsPaused, "un agent se réveille à l'heure");
+        Check(preferences.Expire(now.AddMinutes(30)) && !preferences.IsPaused && !Preferences.Load(path).IsPaused && !preferences.Expire(now.AddDays(1)), "la pause finit à l'heure, une seule fois");
+        preferences.Pause(null);
+        Check(!preferences.Expire(now.AddYears(1)) && preferences.IsPaused && Preferences.Load(path).IsPaused, "sans heure de fin, elle dure jusqu'à la reprise");
+        preferences.Pause(now.AddHours(1));
+        preferences.Resume();
+        Check(!preferences.IsPaused, "reprendre met fin à toute pause");
+        preferences.Snooze(agent.Folder, now.AddHours(1));
+        preferences.Snooze(agent, now.AddHours(2));
+        Check(preferences.SnoozeEnd(other) == now.AddHours(1) && preferences.SnoozeEnd(agent) == now.AddHours(2), "un projet endort tous ses agents, la fin la plus tardive compte");
+        Check(preferences.ProjectSnoozeEnd(agent.Folder?.ToUpperInvariant()) == now.AddHours(1), "le même dossier en majuscules dort aussi");
+        preferences.Snooze(agent, null);
+        Check(preferences.SnoozeEnd(agent) == now.AddHours(1), "réveiller l'agent ne réveille pas le projet");
+        preferences.Snooze(agent.Folder, null);
+        Check(preferences.SnoozeEnd(agent) == null, "réveiller le projet");
+
+        List<Agent> asleep = [agent with { IsSnoozed = true }, other];
+        Check(App.Reminders(asleep, now).All(late => late.StartsWith("b ")), "un agent en sommeil n'est pas rappelé");
+
+        DateTime At(int day, int hour, int minute = 0) => new(2026, 12, day, hour, minute, 0);
+        Check(Quiet.NextNine(At(24, 23, 30)) == At(25, 9) && Quiet.NextNine(At(24, 1, 41)) == At(24, 9) && Quiet.NextNine(At(24, 9)) == At(25, 9), "9 h : ce matin ou demain");
+        foreach (var (text, hour, minute) in new[] { ("14h30", 14, 30), ("14:30", 14, 30), ("14.30", 14, 30), ("1430", 14, 30), ("14H30min", 14, 30), (" 14 h 5 ", 14, 5), ("14", 14, 0), ("14h", 14, 0), ("930", 9, 30), ("0h", 0, 0) })
+            Check(Quiet.NextTime(text, At(23, 23, 59)) == At(24, hour, minute), $"« {text} » est une heure");
+        Check(new[] { "", " ", "24", "24:00", "14:60", "14h61", "abc", "9am", "1:2:3", ":30", "12345", "-5", "١٤" }.All(text => Quiet.NextTime(text, At(24, 10)) == null), "le reste n'en est pas une");
+        Check(Quiet.NextTime("14h30", At(24, 10)) == At(24, 14, 30) && Quiet.NextTime("14h30", At(24, 16)) == At(25, 14, 30) && Quiet.NextTime("14h30", At(24, 14, 30)) == At(25, 14, 30), "aujourd'hui si elle est à venir, sinon demain");
+        Check(Quiet.Left(At(24, 10, 24), At(24, 10)) == "24 min" && Quiet.Left(At(24, 11, 5), At(24, 10)) == "1 h 05" && Quiet.Left(At(24, 10), At(24, 10)) == "1 min" && Quiet.Left(At(24, 11), At(24, 10).AddSeconds(1)) == "1 h 00", "temps restant");
+        Check(Quiet.Describe(At(24, 14, 30), At(24, 10)) == "14:30" && Quiet.Describe(At(25, 9), At(24, 10)) == "demain à 09:00" && Quiet.Describe(At(26, 9), At(24, 10)) == "26/12 à 09:00", "heure de fin en toutes lettres");
     }
 
     static byte[] Input(string tool, string fields, string more = "") =>
@@ -278,20 +337,30 @@ static class SelfTest
 
     static void Creatures()
     {
+        const string cells = ".#HLRYKBT";
         var statuses = Enum.GetValues<AgentStatus>();
         Check(Creature.All.All(creature => statuses.All(status => creature.Pixels(status) is { Length: 14 } rows
-            && rows.All(row => row.Length == 14 && row.All(".#LRY".Contains)) && rows[5..10].All(row => row[3..11] == "########"))), "chaque personnage tient dans la grille");
+            && rows.All(row => row.Length == 14 && row.All(cells.Contains)) && rows[5..10].All(row => !row[3..11].Contains('.')))), "chaque personnage tient dans la grille");
+        Check(Creature.All.Select(creature => creature.Id).Distinct().Count() == Creature.All.Length && Creature.All.Select(creature => creature.Name).Distinct().Count() == Creature.All.Length, "chacun a son nom");
 
         // Une image est bonne si rien n'en sort, saut compris, et si le visage est toujours sur le corps.
         static bool Fits(Creature creature, Frame frame)
         {
             var (grounded, drawn) = ((frame with { Airborne = false }).Layers(creature), frame.Layers(creature));
-            return grounded[0] is { Length: 14 } body && body.All(row => row.Length == 14 && row.All(".#LRY".Contains))
+            return grounded[0] is { Length: 14 } body && body.All(row => row.Length == 14 && row.All(cells.Contains))
                 && (!frame.Airborne || grounded.All(layer => layer[0].All(cell => cell == '.')))
                 && drawn.All(layer => layer.Length <= 14)
                 && grounded[1..].All(layer => layer.Length <= 14 && layer.Index().All(row => (row.Item.Length is 0 or 14) && row.Item.All(".#oRM".Contains)
-                    && row.Item.Index().All(cell => cell.Item switch { 'o' or 'R' => body[row.Index][cell.Index] == '#', '#' or 'M' => body[row.Index][cell.Index] == '.', _ => true })));
+                    && row.Item.Index().All(cell => cell.Item switch { 'o' or 'R' => body[row.Index][cell.Index] != '.', '#' or 'M' => body[row.Index][cell.Index] == '.', _ => true })));
         }
+        DateTime[] seasons = [new(2026, 2, 28), new(2026, 3, 1), new(2026, 8, 31), new(2026, 9, 1), new(2026, 12, 1)];
+        var dressed = seasons.Select(date => Creature.All.Select(creature => creature.Dressed(date)).ToArray()).ToArray();
+        Check(dressed[0].Zip(dressed[4]).All(pair => pair.First.Body.SequenceEqual(pair.Second.Body)) && dressed[..4].Select(all => string.Concat(all[0].Body)).Distinct().Count() == 4, "un accessoire par saison, le même en décembre et en février");
+        Check(dressed.All(all => all.Zip(Creature.All).All(pair => pair.First.Head == pair.Second.Head && !pair.First.Body.SequenceEqual(pair.Second.Body)
+            && pair.First.Body.Zip(pair.Second.Body).Index().All(row => row.Item.First.Length == 14 && row.Item.First.Zip(row.Item.Second).All(cell => cell.First == cell.Second
+                || (row.Index is 8 or 9 && cell.Second is '#' or 'K' && "WCNBLRY".Contains(cell.First)))))), "il ne couvre que le corps, sous le visage, et jamais la plante");
+        Check(dressed.All(all => all.All(creature => new Frame(plant => plant.Bud, [], Airborne: true).Layers(creature)[0][10] == creature.Body[8])), "il suit le saut de joie");
+
         (AgentStatus Status, int Steps)[] animations = [(AgentStatus.Working, Animation.LoopSteps), (AgentStatus.NeedsApproval, Animation.LoopSteps),
             (AgentStatus.Asking, Animation.LoopSteps), (AgentStatus.Done, Animation.JoySteps)];
         foreach (var (status, steps) in animations)

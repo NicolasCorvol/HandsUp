@@ -47,6 +47,7 @@ sealed class App : Application
     PanelWindow panel = null!;
     Forms.NotifyIcon tray = null!;
     System.Drawing.Icon calm = null!, waiting = null!, asleep = null!;
+    bool asking;
 
     public App(EventWaitHandle reveal)
     {
@@ -67,7 +68,7 @@ sealed class App : Application
             if (click.Button == Forms.MouseButtons.Left) panel.Toggle();
             else if (click.Button == Forms.MouseButtons.Right) panel.Show(MainMenu());
         };
-        Refresh(first: true);
+        Refresh(force: true);
         panel.Show();
         panel.UpdateLayoutAndPlace();
         Approvals.Changed = Changed;
@@ -97,16 +98,17 @@ sealed class App : Application
         if (dark != Theme.Dark) panel.UpdateLayoutAndPlace();
     });
 
-    void Refresh(bool first = false)
+    void Refresh(bool force = false)
     {
         var now = DateTimeOffset.Now;
-        var agents = reader.Read();
+        force |= Preferences.Expire(now);
+        List<Agent> agents = [.. reader.Read().Select(agent => agent with { IsSnoozed = Preferences.SnoozeEnd(agent) != null })];
         usage.RefreshIfDue(agents);
         var limits = usage.Limits;
         var branches = agents.Select(agent => agent.Folder).OfType<string>().Distinct().ToDictionary(folder => folder, Git.Branch);
         var overdue = Reminders(agents, now);
         var dropped = Approvals.Update(agents, now);
-        if (!first && !dropped && agents.SequenceEqual(Agents) && limits.SequenceEqual(Limits) && overdue.SetEquals(Overdue)
+        if (!force && !dropped && agents.SequenceEqual(Agents) && limits.SequenceEqual(Limits) && overdue.SetEquals(Overdue)
             && branches.Count == Branches.Count && !branches.Except(Branches).Any())
         {
             panel.UpdateDurations();
@@ -131,7 +133,7 @@ sealed class App : Application
     /// Une entrée par agent qui attend depuis trop longtemps, et une nouvelle chaque fois que le délai
     /// passe encore. C'est une entrée nouvelle qui ramène la fenêtre.
     public static HashSet<string> Reminders(List<Agent> agents, DateTimeOffset now) =>
-        [.. agents.Where(agent => agent.NeedsYou && agent.Since > 0)
+        [.. agents.Where(agent => agent.CallsYou && agent.Since > 0)
             .Select(agent => (agent, Times: (int)((now.ToUnixTimeSeconds() - agent.Since) / ReminderEvery.TotalSeconds)))
             .Where(late => late.Times >= 1).Select(late => $"{late.agent.Key} {late.agent.Since} {late.Times}")];
 
@@ -150,12 +152,30 @@ sealed class App : Application
         }
     }
 
-    public void TogglePause()
+    /// Null : jusqu'à ce que l'utilisateur reprenne.
+    void Pause(DateTimeOffset? until)
     {
-        Preferences.Paused = !Preferences.Paused;
-        Preferences.Save();
-        UpdateTray();
-        panel.UpdateLayoutAndPlace();
+        Preferences.Pause(until);
+        Refresh(force: true);
+    }
+
+    void Resume()
+    {
+        Preferences.Resume();
+        Refresh(force: true);
+    }
+
+    /// Null réveille.
+    void Snooze(Agent agent, DateTimeOffset? until)
+    {
+        Preferences.Snooze(agent, until);
+        Refresh(force: true);
+    }
+
+    void Snooze(string? folder, DateTimeOffset? until)
+    {
+        Preferences.Snooze(folder, until);
+        Refresh(force: true);
     }
 
     public void FoldFinished()
@@ -166,9 +186,9 @@ sealed class App : Application
 
     void UpdateTray()
     {
-        var count = Agents.Count(agent => agent.NeedsYou);
-        tray.Icon = count > 0 ? waiting : Preferences.Paused ? asleep : calm;
-        tray.Text = "HandsUp" + (count > 1 ? $" : {count} agents vous attendent" : count == 1 ? " : un agent vous attend" : Preferences.Paused ? " (en pause)" : "");
+        var count = Agents.Count(agent => agent.CallsYou);
+        tray.Icon = count > 0 ? waiting : Preferences.IsPaused ? asleep : calm;
+        tray.Text = "HandsUp" + (count > 1 ? $" : {count} agents vous attendent" : count == 1 ? " : un agent vous attend" : Preferences.IsPaused ? " (en pause)" : "");
     }
 
     static System.Drawing.Icon TrayIcon(AgentStatus status)
@@ -187,6 +207,46 @@ sealed class App : Application
         finally { Native.DestroyIcon(handle); }
     }
 
+    // Menus de la pause et du sommeil
+
+    public void AddPauses(ItemsControl menu)
+    {
+        if (Preferences.IsPaused)
+        {
+            menu.Add("Reprendre", Resume);
+            menu.Items.Add(new Separator());
+        }
+        menu.Add("Pendant 30 minutes", () => Pause(DateTimeOffset.Now.AddMinutes(30)));
+        menu.Add("Pendant 1 heure", () => Pause(DateTimeOffset.Now.AddHours(1)));
+        menu.Add("Pendant 2 heures", () => Pause(DateTimeOffset.Now.AddHours(2)));
+        menu.Add("Jusqu'à 9 h", () => Pause(Quiet.NextNine(DateTime.Now)));
+        menu.Add("Jusqu'à…", () =>
+        {
+            asking = true;
+            try { if (Quiet.AskTime() is { } until) Pause(until); }
+            finally { asking = false; }
+            Native.SetForegroundWindow(panel.BeforeMenu);
+        }).IsEnabled = !asking;
+        menu.Add("Jusqu'à ce que je reprenne", () => Pause(null));
+    }
+
+    public void AddSnoozes(ItemsControl menu, Agent agent)
+    {
+        if (Preferences.ProjectSnoozeEnd(agent.Folder) is { } end)
+            menu.Add($"En sommeil avec le projet jusqu'à {Quiet.Describe(end.LocalDateTime, DateTime.Now)}").IsEnabled = false;
+        AddNaps(menu, Preferences.SnoozedAgents.ContainsKey(agent.Key), until => Snooze(agent, until));
+    }
+
+    public void AddSnoozes(ItemsControl menu, string? folder) =>
+        AddNaps(menu, Preferences.ProjectSnoozeEnd(folder) != null, until => Snooze(folder, until));
+
+    static void AddNaps(ItemsControl menu, bool isSnoozed, Action<DateTimeOffset?> snooze)
+    {
+        if (isSnoozed) menu.Add("Réveiller", () => snooze(null));
+        if (menu.Items.Count > 0) menu.Items.Add(new Separator());
+        foreach (var (name, end) in Quiet.Naps) menu.Add(name, () => snooze(end(DateTimeOffset.Now)));
+    }
+
     // Menu des options
 
     public ContextMenu MainMenu()
@@ -194,7 +254,7 @@ sealed class App : Application
         var menu = Theme.Menu();
         menu.Add("Plier les agents terminés", FoldFinished);
         menu.Items.Add(new Separator());
-        menu.Add("Pause : ne plus réapparaître", TogglePause, Preferences.Paused);
+        AddPauses(menu.Add("Pause : ne plus réapparaître" + (Preferences.PausedUntil is { } end ? $" (encore {Quiet.Left(end, DateTimeOffset.Now)})" : ""), check: Preferences.IsPaused));
         menu.Add("Empêcher la mise en veille pendant le travail", () =>
         {
             Preferences.SleepAllowed = !Preferences.SleepAllowed;

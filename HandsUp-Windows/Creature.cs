@@ -9,47 +9,113 @@ namespace HandsUp;
 /// Pour en ajouter un, garder pleines les colonnes 3 à 10 des lignes 5 à 9 (la place du visage) et
 /// vide le coin en haut à gauche (la place de « ! » et « ? »).
 ///
-/// `#` la couleur de l'agent, `L` feuille, `R` pétale, `Y` cœur de fleur, `.` rien.
+/// `#` la couleur de l'agent, `H` la même en plus clair, `L` feuille, `R` pétale, `Y` cœur de fleur,
+/// `K` crème, `B` brun, `T` terre cuite, `.` rien. Les accessoires de saison ajoutent `W` blanc,
+/// `C` rouge et `N` bleu marine. L'ombre du bord droit et du bas s'ajoute toute seule.
 /// `Swaying`, `Bud` et `Opening` ne servent qu'aux animations. `Bud` laisse sa première ligne vide : la
 /// place du saut de joie.
 sealed record Creature(string Id, string Name, Creature.Plant Head, string[] Body)
 {
-    public sealed record Plant(string[] Growing, string[] Flowering, string[] Wilted, string[] Swaying, string[] Bud, string[] Opening);
+    public sealed record Plant(string[] Growing, string[] Flowering, string[] Wilted, string[] Swaying, string[] Bud, string[] Opening)
+    {
+        /// La même plante entre deux oreilles. En bouton, la première ligne reste vide : les oreilles se tassent pour le saut.
+        public Plant Between(params string[] ears)
+        {
+            string[] Add(string[] rows) => [.. rows.Zip(ears, (row, ear) => string.Concat(row.Zip(ear, (plant, cell) => cell == '.' ? plant : cell)))];
+            return new(Add(Growing), Add(Flowering), Add(Wilted), Add(Swaying), [Bud[0], .. Add(Bud)[1..]], Add(Opening));
+        }
+    }
 
     static readonly Plant Sprout = new(
-        ["......LL......", ".....LL.......", "......L......."],
-        [".....R.R......", "......Y.......", ".....RLR......"],
-        ["..............", ".....LLL......", "......L.L....."],
-        [".....LL.......", "......LL......", "......L......."],
-        ["..............", "......R.......", "......L......."],
-        ["......R.......", ".....RYR......", "......L......."]);
+        ["......LLL.....", ".....LL.......", "......L......."],
+        ["......RR......", ".....RYYR.....", "......RR......"],
+        ["..............", "....LLL.......", "...L..L......."],
+        ["....LLL.......", "......LL......", "......L......."],
+        ["..............", "......RR......", "......LL......"],
+        ["......RR......", ".....RYYR.....", "......LL......"]);
 
     static readonly Plant Leaves = new(
-        ["....L..L..L...", "....LL.L.LL...", ".....LLLL....."],
-        ["...R.R..R.R...", "....Y.LL.Y....", "...RLRLLRLR..."],
-        ["..............", "...LL....LL...", "....LLLLLL...."],
-        ["...L..L..L....", "...LL.L.LL....", ".....LLLL....."],
-        ["..............", "....R....R....", "....LLLLLL...."],
-        ["....R....R....", "...RYR..RYR...", "....LLLLLL...."]);
+        ["....L.LL.L....", "...LL.LL.LL...", "....LLLLLL...."],
+        ["......RR......", "...L.RYYR.L...", "....LLRRLL...."],
+        ["..............", "...LL....LL...", "...LLLLLLLL..."],
+        ["...L.LL.L.....", "...LL.LL.LL...", "....LLLLLL...."],
+        ["..............", "...L..RR..L...", "....LLLLLL...."],
+        ["......RR......", "...L.RYYR.L...", "....LLLLLL...."]);
+
+    static readonly Plant Seedling = new(
+        ["..LLL....LLL..", "...LLL..LLL...", "......LL......"],
+        ["......RR......", "...LLRYYRLL...", "....LLRRLL...."],
+        ["..............", "....LLLLLL....", "...LL.LL.LL..."],
+        ["...LLL..LLL...", "..LLL.LL.LLL..", "......LL......"],
+        ["..............", "...LL.RR.LL...", "....LLLLLL...."],
+        ["......RR......", "...LLRYYRLL...", "....LLLLLL...."]);
 
     public static readonly Creature[] All =
     [
         new("Sprout Ghost", "Fantôme", Sprout, [
-            "....######....", "...########...", "..##########..", "..##########..", "..##########..", "..##########..",
-            "..##########..", "..##########..", "..##########..", "..##.####.##..", "..#...##...#.."]),
-        new("Sprout", "Pousse", Sprout, [
-            "...########...", "..##########..", "..##########..", "..##########..", "..##########..", "..##########..",
-            "..##########..", "..##########..", "...########...", "...##....##...", ".............."]),
+            "....######....", "...#HH#####...", "..#HH#######..", "..#H########..", "..##########..", "..##########..",
+            "..##########..", "..##########..", "..##########..", "..##########..", "..#.###.##.#.."]),
+        new("Sprout", "Pousse", Seedling, [
+            "....######....", "...#HH#####...", "..#HH#######..", "..##########..", "..##########..", "..##########..",
+            "..##########..", "..##########..", "..##########..", "...########...", "...##....##..."]),
         new("Plant Spirit", "Esprit des plantes", Sprout, [
-            "....######....", "...########...", "..##########..", "..##########..", "..##########..", "..##########..",
-            "..##########..", "..#########...", "...#######....", ".....####.....", ".......##....."]),
+            ".....####.....", "....#HH###....", "...#HH#####...", "..##########..", "..##########..", "..##########..",
+            "..##########..", "..L########L..", "...LL####LL...", "....######....", ".......###...."]),
         new("Jelly", "Gelée", Sprout, [
-            "....######....", "...########...", "..##########..", "..##########..", "..##########..", "..##########..",
-            "..##########..", "..##########..", ".############.", ".############.", ".............."]),
+            ".....####.....", "...##HH####...", "..#HHH######..", "..#H########..", "..##########..", "..##########..",
+            "..##########..", ".########HH##.", ".########H###.", "##############", ".############."]),
         new("Turnip", "Navet", Leaves, [
-            "...########...", "..##########..", "..##########..", "..##########..", "..##########..", "..##########..",
-            "...########...", "....######....", ".....####.....", "......##......", "......#......."]),
+            "...########...", "..#HH#######..", "..#H########..", "..##########..", "..##########..", "..##########..",
+            "..##########..", "...########...", "....######....", ".....KKKK.....", "......KK......"]),
+        new("Mushroom", "Champignon", Sprout, [
+            "....######....", "..#KK####KK#..", "..#KK##K##K#..", "..##########..", "...KKKKKKKK...", "...KKKKKKKK...",
+            "...KKKKKKKK...", "...KKKKKKKK...", "....KKKKKK....", "....KKKKKK....", "...KKKKKKKK..."]),
+        new("Octopus", "Poulpe", Sprout, [
+            "...########...", "..#HH#######..", "..#HH#######..", "..##########..", "..##########..", "..##########..",
+            "..##########..", "...########...", "..##########..", ".###.####.###.", "##..##..##..##"]),
+        new("Cactus", "Cactus en pot", Sprout, [
+            "....######....", "...#H##H##H...", "..##########..", "..##########..", "..##########..", "..##########..",
+            "..##########..", "...H##H##H#...", "...########...", "..TTTTTTTTTT..", "...TTTTTTTT..."]),
+        new("Cat", "Chat", Sprout.Between("..............", "...#......#...", "..#K#....#K#.."), [
+            "..##########..", "..#HH#######..", "..##########..", "..##########..", "..##########..", "..##########..",
+            "..###KKKK###..", "...##KKKK##...", "....######....", "...########..#", "...##.##.####."]),
+        new("Rabbit", "Lapin", Sprout.Between("...##....##...", "...#K....K#...", "...#K....K#..."), [
+            "...########...", "..#HH#######..", "..##########..", "..##########..", "..##########..", "..##########..",
+            "..###KKKK###..", "...##KKKK##...", "...########...", "...###KK###...", "..####..####.."]),
+        new("Acorn", "Gland", Sprout, [
+            "...BBBBBBBB...", "..BBBBBBBBBB..", "..#HH#######..", "..#H########..", "..##########..", "..##########..",
+            "..##########..", "...########...", "...########...", "....######....", "......##......"]),
+        new("Bee", "Abeille", Sprout.Between("..............", "...B......B...", "....B....B...."), [
+            "....######....", "...BBBBBBBB...", "..#HH#######..", "..#H########..", "..##########..", "..##########..",
+            "..##########..", "..BBBB##BBBB..", "..##########..", "...BBBBBBBB...", "......BB......"]),
+        new("Strawberry", "Fraise", Leaves, [
+            "..#L##LL##L#..", "..#H#K##K###..", "..#H########..", "..##########..", "..##########..", "..##########..",
+            "..##########..", "...#K####K#...", "...########...", "....##K###....", "......##......"]),
+        new("Sunflower", "Tournesol", Sprout, [
+            "...YY.YY.YY...", "..YYYYYYYYYY..", "..Y########Y..", "..##########..", "..Y########Y..", "..##########..",
+            "..Y########Y..", "..YY######YY..", "...Y######Y...", "...YY.LL.YY...", "....LLLLLL...."]),
     ];
+
+    /// Un accessoire par saison, porté sous le visage : hiver, printemps, été, automne.
+    static readonly string[][] Accessories =
+    [
+        ["CCWCCWCCWCCWCC", "........CC...."], // une écharpe
+        ["LRYRLRYRLRYRLR"],                   // un collier de fleurs
+        ["NNWWNNWWNNWWNN"],                   // une bouée
+        ["BYBBYBBYBBYBBY"],                   // une guirlande de feuilles mortes
+    ];
+
+    /// Le personnage avec l'accessoire de la saison. Il fait partie du corps : il en suit la forme et les gestes.
+    public Creature Dressed(DateTime date)
+    {
+        const int row = 11 - 3;
+        var accessory = Accessories[date.Month % 12 / 3];
+        return this with
+        {
+            Body = [.. Body.Select((cells, y) => y - row is >= 0 and var index && index < accessory.Length
+                ? string.Concat(cells.Zip(accessory[index], (cell, worn) => cell is '#' or 'K' && worn != '.' ? worn : cell)) : cells)],
+        };
+    }
 
     public static Creature? Named(string? id) => All.FirstOrDefault(creature => creature.Id == id);
 
@@ -96,22 +162,36 @@ static class Animation
         Resting = At(7, ".#..........#.", "#............#"),
         LeftUp = At(6, "#.............", ".#..........#.", ".............#"),
         RightUp = At(6, ".............#", ".#..........#.", "#............."),
-        Open = At(7, "....o....o....", "....o....o...."),
-        Shut = At(8, "....o....o...."),
-        LookingUp = At(6, "....o....o....", "....o....o...."),
+        Open = At(7, "....o....o....", "....o....o....", "...R..oo..R..."),
+        Shut = At(8, "....o....o....", "...R..oo..R..."),
+        LookingUp = At(6, "....o....o....", "....o....o....", "", "...R..oo..R..."),
         // Vous attend
         WaveOut = At(3, ".............#", ".............#", "............##"),
         WaveIn = At(2, "............#.", "............#.", "............#.", "............#."),
         Exclamation = At(0, "M.............", "M.............", "M.............", "", "M............."),
         Wide = At(6, "....oo..oo....", "....oo..oo...."),
-        Shouting = At(9, "......oo......", "......oo......"),
+        Shouting = At(8, "...R......R...", "......oo......", "......oo......"),
         Question = At(0, "MM............", "..M...........", ".M............", "", "M............."),
-        Ahead = At(5, ".........o....", "....o....o....", "....o........."),
-        Aside = At(5, "........o.....", "...o....o.....", "...o.........."),
+        Ahead = At(5, ".........o....", "....o....o....", "....o.........", "...R......R..."),
+        Aside = At(5, "........o.....", "...o....o.....", "...o..........", "...R......R..."),
         Mouth = At(9, "......oo......"),
         // Vient de terminer
         ArmsUp = At(3, "#............#", "#............#", "##..........##"),
-        Joy = At(6, "....o....o....", "...o.o..o.o...", "...R......R...", ".....oooo.....", "......oo......");
+        Joy = At(6, "....o....o....", "...o.o..o.o...", "...R......R...", ".....oooo.....", "......RR......"),
+        // Repos
+        Dangling = At(8, ".#..........#.", "#............#"),
+        Asleep = At(8, "...ooo..ooo..."),
+        OneHand = At(3, ".............#", ".............#", "............##", "", "", ".#............", "#.............");
+
+    /// La pose fixe. `awaiting` : a répondu, des tâches tournent encore. Une main levée.
+    public static string[][] Still(AgentStatus status, bool awaiting) => awaiting ? [OneHand, Open] : status switch
+    {
+        AgentStatus.Working => [Resting, Open],
+        AgentStatus.NeedsApproval => [WaveOut, Wide, Shouting, Exclamation],
+        AgentStatus.Asking => [WaveOut, Ahead, Mouth, Question],
+        AgentStatus.Done => [ArmsUp, Joy],
+        _ => [Dangling, Asleep],
+    };
 
     /// L'image à montrer, ou `null` si rien ne bouge. Elle ne dépend que de l'heure : la fenêtre recrée
     /// ses personnages à tout moment, et le geste en cours doit continuer.
@@ -150,7 +230,17 @@ sealed class Face : FrameworkElement
 {
     public const double Side = 35;
     static readonly Brush Leaf = Theme.Solid(0x66B34D), Petal = Theme.Solid(0xF0617A), Heart = Theme.Solid(0xFFD44D),
-        Ink = Theme.Solid(0x1F1F1F), Mark = Theme.Solid(0xFF9500);
+        Ink = Theme.Solid(0x1F1F1F), Mark = Theme.Solid(0xFF9500), Crimson = Theme.Solid(0xC43B45), Navy = Theme.Solid(0x2F4F8F), Brown = Theme.Solid(0x8A5230),
+        Cream = Theme.Solid(0xF2E3C6), Terracotta = Theme.Solid(0xC9744B);
+
+    static readonly Brush Shade = Shadow();
+
+    static Brush Shadow()
+    {
+        var shade = new SolidColorBrush(Color.FromArgb(48, 0, 0, 0));
+        shade.Freeze();
+        return shade;
+    }
 
     /// Les personnages visibles qui bougent. Un seul minuteur pour tous, arrêté quand il n'y en a plus.
     static readonly List<Face> moving = [];
@@ -160,15 +250,15 @@ sealed class Face : FrameworkElement
     readonly string[][] still;
     readonly Func<int?> step;
     readonly Func<int, string[][]> frame;
-    readonly Brush color;
+    readonly Brush color, light;
     readonly double side;
 
     /// `awaiting` : a répondu, des tâches tournent encore. Une main levée. Sans `since`, le dessin est fixe.
     public Face(Creature creature, Brush color, AgentStatus status, bool awaiting = false, double side = Side, double? since = null)
     {
-        this.color = color;
+        (this.color, light) = (color, Lighter(color));
         this.side = side;
-        still = [creature.Pixels(awaiting ? AgentStatus.Working : status), Pose(status, awaiting)];
+        still = [creature.Pixels(awaiting ? AgentStatus.Working : status), .. Animation.Still(status, awaiting)];
         step = () => since is { } start && SystemParameters.ClientAreaAnimation ? Animation.Step(status, awaiting, start, DateTimeOffset.Now) : null;
         frame = index => Animation.Of(status, index).Layers(creature);
         Width = Height = side;
@@ -216,87 +306,34 @@ sealed class Face : FrameworkElement
         var scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
         var cell = Math.Max(1, Math.Floor(side * scale / 14)) / scale;
         var margin = Math.Round((side - 14 * cell) / 2 * scale) / scale;
-        foreach (var layer in step() is { } index ? frame(index) : still)
+        var layers = step() is { } index ? frame(index) : still;
+        foreach (var layer in layers)
             for (var y = 0; y < layer.Length; y++)
                 for (var x = 0; x < layer[y].Length; x++)
-                    if (BrushOf(layer[y][x]) is { } brush)
-                        context.DrawRectangle(brush, null, new Rect(margin + x * cell, margin + y * cell, cell, cell));
+                {
+                    if (BrushOf(layer[y][x]) is not { } brush) continue;
+                    var square = new Rect(margin + x * cell, margin + y * cell, cell, cell);
+                    context.DrawRectangle(brush, null, square);
+                    if (layer == layers[0] && IsShaded(layer, x, y)) context.DrawRectangle(Shade, null, square);
+                }
+    }
+
+    /// La lumière vient d'en haut à gauche : le bord droit et le dessous du corps sont dans l'ombre.
+    static bool IsShaded(string[] body, int x, int y) =>
+        y > 3 && (x == 13 || body[y][x + 1] == '.' || y == body.Length - 1 || body[y + 1][x] == '.');
+
+    static Brush Lighter(Brush brush)
+    {
+        var lighter = new SolidColorBrush(((SolidColorBrush)brush).Color * 0.6f + Colors.White * 0.4f);
+        lighter.Freeze();
+        return lighter;
     }
 
     protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi) => InvalidateVisual();
 
     Brush? BrushOf(char character) => character switch
     {
-        '#' => color, 'L' => Leaf, 'R' => Petal, 'Y' => Heart, 'o' => Ink, 'M' => Mark, _ => null,
+        '#' => color, 'L' => Leaf, 'R' => Petal, 'Y' => Heart, 'o' => Ink, 'M' => Mark,
+        'W' => Theme.White, 'C' => Crimson, 'N' => Navy, 'B' => Brown, 'K' => Cream, 'T' => Terracotta, 'H' => light, _ => null,
     };
-
-    /// Bras (`#`), yeux et bouche (`o`), joues (`R`) et signe (`M`), dessinés par-dessus le corps.
-    static string[] Pose(AgentStatus status, bool awaiting) => awaiting
-        ?
-        [
-            "", "", "",
-            ".............#",
-            ".............#",
-            "............##",
-            "....o....o....",
-            "....o....o....",
-            ".#............",
-            "#....o..o.....",
-            "......oo......",
-        ]
-        : status switch
-        {
-            AgentStatus.Working =>
-            [
-                "", "", "", "", "", "", "",
-                ".#..o....o..#.",
-                "#...o....o...#",
-            ],
-            AgentStatus.NeedsApproval =>
-            [
-                "M.............",
-                "M.............",
-                "M.............",
-                ".............#",
-                "M............#",
-                "............##",
-                "....oo..oo....",
-                "....oo..oo....",
-                "",
-                "......oo......",
-                "......oo......",
-            ],
-            AgentStatus.Asking =>
-            [
-                "MM............",
-                "..M...........",
-                ".M............",
-                ".............#",
-                "M............#",
-                ".........o..##",
-                "....o....o....",
-                "....o.........",
-                "",
-                "......oo......",
-            ],
-            AgentStatus.Done =>
-            [
-                "", "", "",
-                "#............#",
-                "#............#",
-                "##..........##",
-                "....o....o....",
-                "...o.o..o.o...",
-                "...R......R...",
-                ".....oooo.....",
-                "......oo......",
-            ],
-            _ =>
-            [
-                "", "", "", "", "", "", "",
-                "...ooo..ooo...",
-                ".#..........#.",
-                "#............#",
-            ],
-        };
 }
