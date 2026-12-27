@@ -16,7 +16,13 @@ sealed class Preferences
     public Dictionary<string, AgentStatus> FoldedAgents { get; set; } = [];
     /// Projets pliés, puis les agents qui y sont cachés, avec leur état à ce moment.
     public Dictionary<string, Dictionary<string, AgentStatus>> FoldedProjects { get; set; } = [];
+    /// En pause jusqu'à ce que l'utilisateur reprenne.
     public bool Paused { get; set; }
+    /// En pause jusqu'à ce moment.
+    public DateTimeOffset? PausedUntil { get; set; }
+    /// Agents, puis projets, en sommeil jusqu'à ce moment.
+    public Dictionary<string, DateTimeOffset> SnoozedAgents { get; set; } = [];
+    public Dictionary<string, DateTimeOffset> SnoozedProjects { get; set; } = [];
     public bool SleepAllowed { get; set; }
     /// Gauche, haut, largeur et hauteur de la fenêtre dépliée, en pixels.
     public int[]? Position { get; set; }
@@ -99,6 +105,53 @@ sealed class Preferences
         if (changed) Save();
     }
 
+    // Pause et sommeil
+
+    public bool IsPaused => Paused || PausedUntil != null;
+
+    /// Sans heure de fin, la pause dure jusqu'à `Resume`.
+    public void Pause(DateTimeOffset? until)
+    {
+        (Paused, PausedUntil) = (until == null, until);
+        Save();
+    }
+
+    public void Resume()
+    {
+        (Paused, PausedUntil) = (false, null);
+        Save();
+    }
+
+    /// Un agent dort de lui-même ou avec son projet : la fin la plus tardive compte.
+    public DateTimeOffset? SnoozeEnd(Agent agent) => new[] { Find(SnoozedAgents, agent.Key), ProjectSnoozeEnd(agent.Folder) }.Max();
+    public DateTimeOffset? ProjectSnoozeEnd(string? folder) => Find(SnoozedProjects, ProjectKey(folder));
+
+    static DateTimeOffset? Find(Dictionary<string, DateTimeOffset> snoozed, string key) => snoozed.TryGetValue(key, out var end) ? end : null;
+
+    /// Null réveille.
+    public void Snooze(Agent agent, DateTimeOffset? until) => Set(SnoozedAgents, agent.Key, until);
+    public void Snooze(string? folder, DateTimeOffset? until) => Set(SnoozedProjects, ProjectKey(folder), until);
+
+    /// Windows confond « C:\Projet » et « c:\projet ».
+    static string ProjectKey(string? folder) => (folder ?? "").ToLowerInvariant();
+
+    void Set(Dictionary<string, DateTimeOffset> snoozed, string key, DateTimeOffset? until)
+    {
+        if (until is { } end) snoozed[key] = end; else snoozed.Remove(key);
+        Save();
+    }
+
+    /// Met fin à ce qui est passé. Vrai si quelque chose vient de finir.
+    public bool Expire(DateTimeOffset now)
+    {
+        var changed = PausedUntil <= now;
+        if (changed) PausedUntil = null;
+        foreach (var snoozed in new[] { SnoozedAgents, SnoozedProjects })
+            foreach (var over in snoozed.Where(entry => entry.Value <= now).Select(entry => entry.Key).ToList()) changed |= snoozed.Remove(over);
+        if (changed) Save();
+        return changed;
+    }
+
     // Personnages et couleurs
 
     public Creature CreatureOf(string? folder) =>
@@ -124,7 +177,8 @@ sealed class Preferences
         Save();
     }
 
-    /// Un personnage par projet et une couleur par conversation, différents tant qu'il en reste.
+    /// Un personnage par projet et une couleur par conversation, différents tant qu'il en reste. L'ordre
+    /// reçu compte : il doit être toujours le même.
     public void Assign(List<AgentGroup> groups)
     {
         foreach (var gone in automaticCreatures.Keys.Where(id => groups.All(group => group.Id != id)).ToList()) automaticCreatures.Remove(gone);

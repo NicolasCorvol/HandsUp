@@ -32,6 +32,10 @@ static class SelfTest
             Section("Sessions", () => Sessions(Path.Combine(folder, "sessions")));
             Section("Tâches de fond", () => Background(Path.Combine(folder, "tasks")));
             Section("Agents et préférences", () => Agents(folder));
+            Section("Nouvelles", Novelties);
+            Section("Pause et sommeil", () => Silence(Path.Combine(folder, "silence.json")));
+            Section("Absence et récapitulatif", Absences);
+            Section("Ordre et raccourci", Order);
             Section("Demandes", Requests);
             Section("Canal des demandes", () => Channel().GetAwaiter().GetResult());
             Section("Réglages de Claude Code", () => Settings(Path.Combine(folder, "settings")));
@@ -97,6 +101,11 @@ static class SelfTest
         Record("""{"hook_event_name":"Stop","session_id":"abc","background_tasks":[{"type":"subagent"},{"type":"shell"},{"type":"shell"}]}""");
         Check(tasks.Report("abc", 0) is { Count: 3, Agents: 1 }, "Stop note le nombre de tâches et d'agents");
         Check(tasks.Report("abc", DateTimeOffset.Now.AddMinutes(1).ToUnixTimeMilliseconds()) == null, "un relevé d'un tour précédent est ignoré");
+        var file = Path.Combine(folder, "abc.txt");
+        File.SetLastWriteTimeUtc(file, DateTime.UtcNow - BackgroundTasks.Lifetime + TimeSpan.FromMinutes(1));
+        Check(tasks.Report("abc", 0) != null, "un relevé de 29 minutes compte encore");
+        File.SetLastWriteTimeUtc(file, DateTime.UtcNow - BackgroundTasks.Lifetime);
+        Check(tasks.Report("abc", 0) == null, "un relevé de 30 minutes est oublié");
         Record("""{"hook_event_name":"UserPromptSubmit","session_id":"abc"}""");
         Check(tasks.Report("abc", 0) == null, "un nouveau message efface le relevé");
         Record("""{"hook_event_name":"Stop","session_id":"..\\..\\x","background_tasks":[{"type":"shell"}]}""");
@@ -132,6 +141,137 @@ static class SelfTest
         Check(!preferences.IsFolded(agents[0]) && !preferences.IsHidden(agents[0]) && preferences.IsHidden(agents[1]), "un agent se déplie quand son état change");
         preferences.Rename(agents[0], " ");
         Check(preferences.Title(agents[0]) == "Titre", "un titre vide rend le titre d'origine");
+
+        File.WriteAllText(path, """{"Titles":{"a":"Ancien"},"Colors":{"a":3},"Creatures":{"C:\\p":"Jelly"},"Paused":true,"SleepAllowed":true,"Silent":true,"Position":[1,2,3,4]}""");
+        preferences = Preferences.Load(path);
+        Check(preferences.IsPaused && preferences.PausedUntil == null && preferences.SleepAllowed && preferences.Title(agents[0]) == "Ancien" && preferences.ColorOf(agents[0]) == 3
+            && preferences.CreatureOf(@"C:\p").Id == "Jelly" && preferences.Position is [1, 2, 3, 4], "d'anciennes préférences sont relues sans perte");
+    }
+
+    static void Novelties()
+    {
+        Agent A(AgentStatus state, double since, int background = 0) => Fake("a", state, since, background);
+        Agent B(AgentStatus state, double since, int background = 0) => Fake("b", state, since, background);
+        const AgentStatus working = AgentStatus.Working, done = AgentStatus.Done, asking = AgentStatus.Asking;
+        // Déroule des listes successives et rend la dernière nouvelle.
+        News Play(params List<Agent>[] lists) => lists.Aggregate((News?)null, News.After)!;
+
+        Check(!Play([A(done, 1), B(asking, 2)]).Any, "rien n'est nouveau au lancement");
+        Check(Play([A(working, 1)], [A(done, 2)]) is { Any: true, Finished.Count: 1, Waiting.Count: 0 }, "a terminé");
+        Check(Play([A(working, 1)], [A(asking, 2)]) is { Any: true, Finished.Count: 0, Waiting.Count: 1 }, "vous attend");
+        Check(Play([A(asking, 1)], [A(asking, 5)]).Waiting.Count == 1, "une deuxième question du même agent est une nouvelle");
+        Check(!Play([A(working, 1)], [A(done, 2)], [A(done, 2)]).Any, "la même nouvelle ne compte pas deux fois");
+        Check(Play([A(working, 1)], [A(done, 2, 1)]) is { Any: true, Finished.Count: 0, Replied.Count: 1, AllDone: false }, "« a répondu » n'est pas « a terminé »");
+        Check(Play([A(asking, 2)], [A(done, 2)]).Finished.Count == 1, "terminé dans la seconde de sa question");
+
+        Check(Play([A(working, 1), B(working, 1)], [A(done, 2), B(working, 1)]) is { AllDone: false }, "pas de fête tant que l'un travaille");
+        Check(Play([A(working, 1), B(working, 1)], [A(done, 2), B(working, 1)], [A(done, 2), B(done, 3)]).AllDone, "fête quand le dernier termine");
+        Check(Play([A(working, 1), B(working, 1)], [A(done, 2), B(done, 2)]).AllDone, "fête quand ils terminent ensemble");
+        Check(!Play([A(working, 1), B(working, 1)], [A(done, 2), B(done, 2)], [A(done, 2), B(done, 2)]).AllDone, "une seule fête");
+        Check(!Play([A(done, 1), B(working, 1)], [A(done, 1), B(done, 2)]).AllDone, "pas de fête pour un seul agent qui répond");
+        Check(!Play([A(working, 1), B(working, 1)], [A(done, 2), B(done, 3)], [A(done, 2), B(working, 4)], [A(done, 2), B(done, 5)]).AllDone, "ni pour la réponse suivante");
+        Check(!Play([A(working, 1), B(working, 1), Fake("c", working)], [A(done, 2), B(done, 2), Fake("c", working)], [A(done, 2), B(done, 2)]).AllDone, "fermer une conversation ne la déclenche pas");
+        Check(!Play([A(working, 1), B(working, 1)], [A(done, 2, 1), B(done, 2)]).AllDone && !Play([A(working, 1), B(working, 1)], [A(done, 2), B(asking, 2)]).AllDone
+            && !Play([A(working, 1), B(working, 1), Fake("c", AgentStatus.Unknown)], [A(done, 2), B(done, 2), Fake("c", AgentStatus.Unknown)]).AllDone, "ni avec une tâche de fond, une question ou un état inconnu");
+
+        Check(Play([A(working, 1), B(working, 1)], [B(working, 1)], [B(working, 1), A(done, 2)], [A(done, 2), B(done, 3)]) is { AllDone: false }, "ni pour un agent qui sort de son sommeil");
+
+        // Une pause : les listes reçues pendant, puis celle de la reprise.
+        News Pause(List<Agent> before, List<Agent>[] during, List<Agent> after) => News.After(during.Aggregate(Play(before), News.Held), after);
+        Check(News.Held(Play([A(working, 1), B(working, 1)]), [A(done, 2), B(asking, 3)]) is { Any: false, AllDone: false }, "pendant une pause, rien n'est annoncé");
+        Check(Pause([A(working, 1), B(working, 1)], [[A(done, 2), B(working, 1)], [A(done, 2), B(asking, 3)]], [A(done, 2), B(asking, 3)]) is { Finished.Count: 1, Waiting.Count: 1, AllDone: false }, "à la fin, tout ce qui est arrivé est montré");
+        Check(!Pause([A(working, 1), B(working, 1)], [[A(done, 2), B(done, 3)]], [A(done, 2), B(done, 3)]).AllDone, "sans fête en retard");
+        Check(!Pause([A(done, 1), B(working, 1)], [[A(done, 1), B(asking, 2)], [A(done, 1), B(working, 3)]], [A(done, 1), B(working, 3)]).Any, "ni ce qui était déjà vu ou a eu sa réponse");
+        Check(!News.After(News.Held(null, [A(done, 1)]), [A(done, 1)]).Any, "HandsUp ouvert pendant une pause : ce qui était là n'est pas une nouvelle");
+        Check(Play([A(asking, 1)], [], [A(asking, 1)]).Waiting.Count == 1, "au réveil, un agent qui attend toujours est une nouvelle");
+    }
+
+    static void Silence(string path)
+    {
+        var now = new DateTimeOffset(new DateTime(2026, 12, 24, 10, 0, 0));
+        Agent agent = Fake("a", AgentStatus.Asking, 1), other = Fake("b", AgentStatus.Asking, 2);
+        var preferences = Preferences.Load(path);
+        preferences.Pause(now.AddMinutes(30));
+        preferences.Snooze(agent, now.AddMinutes(10));
+        preferences = Preferences.Load(path);
+        Check(preferences.IsPaused && preferences.PausedUntil == now.AddMinutes(30) && preferences.SnoozeEnd(agent) == now.AddMinutes(10) && preferences.SnoozeEnd(other) == null, "pause et sommeil survivent à un redémarrage");
+        Check(!preferences.Expire(now.AddMinutes(9)) && preferences.Expire(now.AddMinutes(10)) && preferences.SnoozeEnd(agent) == null && preferences.IsPaused, "un agent se réveille à l'heure");
+        Check(preferences.Expire(now.AddMinutes(30)) && !preferences.IsPaused && !Preferences.Load(path).IsPaused && !preferences.Expire(now.AddDays(1)), "la pause finit à l'heure, une seule fois");
+        preferences.Pause(null);
+        Check(!preferences.Expire(now.AddYears(1)) && preferences.IsPaused && Preferences.Load(path).IsPaused, "sans heure de fin, elle dure jusqu'à la reprise");
+        preferences.Pause(now.AddHours(1));
+        preferences.Resume();
+        Check(!preferences.IsPaused, "reprendre met fin à toute pause");
+        preferences.Snooze(agent.Folder, now.AddHours(1));
+        preferences.Snooze(agent, now.AddHours(2));
+        Check(preferences.SnoozeEnd(other) == now.AddHours(1) && preferences.SnoozeEnd(agent) == now.AddHours(2), "un projet endort tous ses agents, la fin la plus tardive compte");
+        Check(preferences.ProjectSnoozeEnd(agent.Folder?.ToUpperInvariant()) == now.AddHours(1), "le même dossier en majuscules dort aussi");
+        preferences.Snooze(agent, null);
+        Check(preferences.SnoozeEnd(agent) == now.AddHours(1), "réveiller l'agent ne réveille pas le projet");
+        preferences.Snooze(agent.Folder, null);
+        Check(preferences.SnoozeEnd(agent) == null, "réveiller le projet");
+
+        List<Agent> asleep = [agent with { IsSnoozed = true, HostId = Host }, other];
+        Check(App.Reminders(asleep, now).All(late => late.StartsWith("b ")) && AgentGroup.LongestWaiting(asleep) == null
+            && AgentGroup.Arrange(AgentGroup.From(asleep))[0].Agents[0].Key == "b", "un agent en sommeil n'est ni rappelé, ni ouvert par le raccourci, ni mis en haut");
+
+        DateTime At(int day, int hour, int minute = 0) => new(2026, 12, day, hour, minute, 0);
+        Check(Quiet.NextNine(At(24, 23, 30)) == At(25, 9) && Quiet.NextNine(At(24, 1, 41)) == At(24, 9) && Quiet.NextNine(At(24, 9)) == At(25, 9), "9 h : ce matin ou demain");
+        foreach (var (text, hour, minute) in new[] { ("14h30", 14, 30), ("14:30", 14, 30), ("14.30", 14, 30), ("1430", 14, 30), ("14H30min", 14, 30), (" 14 h 5 ", 14, 5), ("14", 14, 0), ("14h", 14, 0), ("930", 9, 30), ("0h", 0, 0) })
+            Check(Quiet.NextTime(text, At(23, 23, 59)) == At(24, hour, minute), $"« {text} » est une heure");
+        Check(new[] { "", " ", "24", "24:00", "14:60", "14h61", "abc", "9am", "1:2:3", ":30", "12345", "-5", "١٤" }.All(text => Quiet.NextTime(text, At(24, 10)) == null), "le reste n'en est pas une");
+        Check(Quiet.NextTime("14h30", At(24, 10)) == At(24, 14, 30) && Quiet.NextTime("14h30", At(24, 16)) == At(25, 14, 30) && Quiet.NextTime("14h30", At(24, 14, 30)) == At(25, 14, 30), "aujourd'hui si elle est à venir, sinon demain");
+        Check(Quiet.Left(At(24, 10, 24), At(24, 10)) == "24 min" && Quiet.Left(At(24, 11, 5), At(24, 10)) == "1 h 05" && Quiet.Left(At(24, 10), At(24, 10)) == "1 min" && Quiet.Left(At(24, 11), At(24, 10).AddSeconds(1)) == "1 h 00", "temps restant");
+        Check(Quiet.Describe(At(24, 14, 30), At(24, 10)) == "14:30" && Quiet.Describe(At(25, 9), At(24, 10)) == "demain à 09:00" && Quiet.Describe(At(26, 9), At(24, 10)) == "26/12 à 09:00", "heure de fin en toutes lettres");
+    }
+
+    static void Absences()
+    {
+        var start = DateTimeOffset.FromUnixTimeSeconds(100_000);
+        // Chaque geste : le compteur de Windows, la session verrouillée ou non, l'heure en secondes. Rend le dernier résultat.
+        DateTimeOffset? Play(params (uint Input, bool Locked, double At)[] steps)
+        {
+            var absence = new Absence();
+            DateTimeOffset? last = null;
+            foreach (var (input, locked, at) in steps) last = absence.Ended(input, locked, start.AddSeconds(at));
+            return last;
+        }
+        Check(Play((7, false, 0)) == null && Play((7, false, 0), (8, false, 299)) == null, "ni au lancement, ni avant cinq minutes");
+        Check(Play((7, false, 0), (7, false, 400)) == null, "rien tant que personne n'a bougé");
+        Check(Play((7, false, 0), (8, false, 10), (8, false, 320), (9, false, 321)) == start.AddSeconds(10), "le premier geste donne le début de l'absence");
+        Check(Play((7, false, 0), (9, false, 321), (10, false, 322)) == null, "une seule fois");
+        Check(Play((uint.MaxValue - 5, false, 0), (3, false, 320)) == start && Play((uint.MaxValue - 5, false, 0), (3, false, 1)) == null, "le compteur de Windows peut repartir de zéro");
+        Check(Play((7, false, 0), (3_600_000, false, 3600)) == start, "retour de veille, sans aucun relevé entre-temps");
+        Check(Play((7, false, 0), (8, true, 20), (8, true, 30)) == null && Play((7, false, 0), (8, true, 20), (8, false, 40)) == start, "session verrouillée, puis rouverte");
+
+        var left = start;
+        string? Text(params List<Agent> agents) => Recap.Of(agents, left)?.Text(agents);
+        Agent Done(string key, double at, int background = 0) => Fake(key, AgentStatus.Done, 100_000 + at, background);
+        Agent Asking(string key, double at) => Fake(key, AgentStatus.Asking, 100_000 + at);
+        Check(Text(Done("a", 5), Done("b", 6), Done("c", 7), Asking("d", 8)) == "3 ont terminé, 1 vous attend", "terminés et en attente");
+        Check(Text(Done("a", 5)) == "1 a terminé" && Text(Asking("a", 5), Asking("b", -50)) == "2 vous attendent", "singulier et pluriel");
+        Check(Text() == null && Text(Done("a", -5), Asking("b", -5), Done("c", 5, 1), Fake("d", AgentStatus.Working, 100_005)) == null, "rien de nouveau pendant l'absence : pas de bandeau");
+        var recap = Recap.Of([Asking("a", 5), Asking("b", 6)], left)!;
+        Check(recap.Text([Asking("a", 5), Fake("b", AgentStatus.Working)]) == "1 vous attend" && recap.Text([Asking("a", 9)]) == null, "une réponse donnée ne compte plus");
+    }
+
+    static void Order()
+    {
+        Agent In(string folder, string key, AgentStatus state, double since = 0) => Fake(key, state, since) with { Folder = folder };
+        string Keys(List<AgentGroup> groups) => string.Join(' ', groups.SelectMany(group => group.Agents).Select(agent => agent.Key));
+        List<Agent> agents = [In("x", "a", AgentStatus.Working), In("x", "b", AgentStatus.Done, 5), In("y", "c", AgentStatus.Asking, 30), In("y", "d", AgentStatus.Working), In("y", "e", AgentStatus.NeedsApproval, 20), In("z", "f", AgentStatus.Asking, 10)];
+        var stable = AgentGroup.From(agents);
+        Check(Keys(stable) == "a b c d e f", "l'ordre fixe ne dépend pas des états");
+        var sorted = AgentGroup.Arrange(stable);
+        Check(Keys(sorted) == "f e c d a b", "les plus anciennes attentes en haut, projets compris ; le reste sans changement");
+        Check(Keys(AgentGroup.Arrange(AgentGroup.From([.. agents.Select(agent => agent with { State = AgentStatus.Working })]))) == "a b c d e f", "sans urgence, l'ordre fixe revient");
+        List<Agent> changed = [In("x", "0", AgentStatus.Asking, 1), In("w", "g", AgentStatus.Asking, 2), .. agents.Select(agent => agent.Key == "a" ? agent with { State = AgentStatus.Asking, Since = 1 } : agent).Where(agent => agent.Key != "c")];
+        Check(Keys(AgentGroup.Arrange(AgentGroup.From(changed), sorted)) == "f e d a b 0 g", "sous la souris, rien ne change de place et les nouveaux vont à la fin");
+        Check(Keys(AgentGroup.Arrange(AgentGroup.From([In("x", "a", AgentStatus.Asking, 0), In("x", "b", AgentStatus.Asking, 9)]))) == "b a", "une attente sans date passe après les autres");
+
+        Agent Linked(string number, AgentStatus state, double since) => Fake(number, state, since) with { HostId = Host[..^1] + number };
+        Check(AgentGroup.LongestWaiting([Linked("1", AgentStatus.Asking, 30), Linked("2", AgentStatus.NeedsApproval, 20), Fake("3", AgentStatus.Asking, 10), Linked("4", AgentStatus.Done, 1)])?.Key == "2", "le raccourci ouvre la plus ancienne attente qui a un lien");
+        Check(AgentGroup.LongestWaiting([Linked("1", AgentStatus.Done, 30), Fake("3", AgentStatus.Asking, 10)]) == null, "sinon, aucune");
     }
 
     static byte[] Input(string tool, string fields, string more = "") =>

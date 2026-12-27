@@ -9,11 +9,14 @@ enum AgentStatus { NeedsApproval, Asking, Working, Done, Idle, Unknown }
 /// Une conversation Claude Code ouverte, telle qu'elle est affichée.
 /// `Key` identifie la conversation dans la durée ; `SessionId` est l'identifiant que voient les hooks.
 sealed record Agent(string Key, string SessionId, string? HostId, string Title, string? Folder, AgentStatus State,
-                    double Since, int Pid, int Background = 0, int BackgroundAgents = 0, bool Busy = false)
+                    double Since, int Pid, int Background = 0, int BackgroundAgents = 0, bool Busy = false, bool IsSnoozed = false)
 {
     public bool NeedsYou => State is AgentStatus.NeedsApproval or AgentStatus.Asking;
+    /// Vous attend, sans être en sommeil.
+    public bool CallsYou => NeedsYou && !IsSnoozed;
     /// L'agent a répondu, mais reprendra à la fin d'une tâche.
     public bool IsAwaitingTasks => State == AgentStatus.Done && Background > 0;
+    public bool IsFinished => State == AgentStatus.Done && !IsAwaitingTasks;
     public bool IsActive => State == AgentStatus.Working || Busy;
 
     /// Le lien que l'application Claude donne elle-même à une conversation. L'identifiant vient d'un
@@ -72,6 +75,25 @@ sealed record AgentGroup(string? Folder, List<Agent> Agents)
         [.. agents.GroupBy(agent => agent.Folder)
             .Select(group => new AgentGroup(group.Key, [.. group]))
             .OrderBy(group => group.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(group => group.Id, StringComparer.Ordinal)];
+
+    /// Du plus urgent au moins urgent : qui vous attend depuis le plus longtemps, puis tous les autres.
+    static double Rank(Agent agent) => !agent.CallsYou ? double.PositiveInfinity : agent.Since > 0 ? agent.Since : double.MaxValue;
+
+    /// Les urgences en haut, le reste dans l'ordre reçu. Avec `held`, l'ordre déjà affiché est gardé et
+    /// les nouveaux vont à la fin : rien ne doit changer de place sous la souris.
+    public static List<AgentGroup> Arrange(List<AgentGroup> groups, List<AgentGroup>? held = null)
+    {
+        if (held == null)
+            return [.. groups.Select(group => group with { Agents = [.. group.Agents.OrderBy(Rank)] }).OrderBy(group => group.Agents.Min(Rank))];
+        static int Place(int index) => index < 0 ? int.MaxValue : index;
+        var agents = held.SelectMany(group => group.Agents).Select(agent => agent.Key).ToList();
+        return [.. groups.Select(group => group with { Agents = [.. group.Agents.OrderBy(agent => Place(agents.IndexOf(agent.Key)))] })
+            .OrderBy(group => Place(held.FindIndex(old => old.Id == group.Id)))];
+    }
+
+    /// La conversation que le raccourci ouvre : celle qui attend depuis le plus longtemps, si un lien y mène.
+    public static Agent? LongestWaiting(IEnumerable<Agent> agents) =>
+        agents.Where(agent => agent.CallsYou && agent.Link != null).MinBy(Rank);
 }
 
 /// Lit la liste que Claude Code tient de ses propres sessions, sans rien y écrire. Ce format n'est
@@ -162,6 +184,8 @@ sealed class SessionReader(string sessions, BackgroundTasks tasks, string probe)
 /// tâches, et les agents parmi elles.
 sealed class BackgroundTasks(string directory)
 {
+    /// Claude Code ne prévient pas toujours quand une tâche disparaît : un vieux relevé ne compte plus.
+    public static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(30);
     static readonly HashSet<string> AgentTypes = ["subagent", "workflow", "teammate", "cloud session"];
 
     string? FileOf(string session) =>
@@ -195,7 +219,7 @@ sealed class BackgroundTasks(string directory)
             if (FileOf(session) is not { } file || !File.Exists(file)) return null;
             var written = new DateTimeOffset(File.GetLastWriteTimeUtc(file)).ToUnixTimeMilliseconds();
             var numbers = File.ReadAllText(file).Split(' ');
-            return written >= since && numbers.Length == 2 && int.TryParse(numbers[0], out var count) && count > 0
+            return written >= since && DateTimeOffset.Now.ToUnixTimeMilliseconds() - written < Lifetime.TotalMilliseconds && numbers.Length == 2 && int.TryParse(numbers[0], out var count) && count > 0
                 && int.TryParse(numbers[1], out var agents) ? (count, agents, written) : null;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
