@@ -58,6 +58,7 @@ Si vous déplacez le dossier, retirez ces options avant, et réactivez-les aprè
 
 ## Bon à savoir
 
+- **Personnages** : quatorze, chacun avec un accessoire qui change en décembre, mars, juin et septembre. HandsUp en donne un différent à chaque projet ; un clic droit sur le nom du projet permet d'en choisir un autre.
 - **Jauge de l'abonnement** : elle n'apparaît que si Claude Code est aussi connecté à votre compte en dehors de l'application Claude, ce qui n'est pas le cas par défaut. Sans cela, HandsUp marche normalement, sans jauge.
 - **« Terminer la session »** existe sur Mac, pas ici : Windows n'offre qu'un arrêt brutal, qui pourrait interrompre un travail en cours. Fermez la conversation dans Claude.
 - Une conversation lancée dans un terminal ou dans VS Code est listée, mais un clic ne l'ouvre pas.

@@ -143,6 +143,16 @@ static class SelfTest
         preferences = Preferences.Load(path);
         Check(preferences.IsPaused && preferences.PausedUntil == null && preferences.SleepAllowed && preferences.Title(agents[0]) == "Ancien" && preferences.ColorOf(agents[0]) == 3
             && preferences.CreatureOf(@"C:\p").Id == "Jelly" && preferences.Position is [1, 2, 3, 4], "d'anciennes préférences sont relues sans perte");
+
+        preferences = Preferences.Load(Path.Combine(folder, "aucune.json"));
+        var projects = Enumerable.Range(0, Creature.All.Length + 1).Select(index => new AgentGroup($"p{index}", [])).ToList();
+        preferences.Assign(projects[..5]);
+        var first = projects[..5].Select(project => preferences.CreatureOf(project.Id)).ToList();
+        preferences.Assign(projects[..^1]);
+        Check(projects[..^1].Select(project => preferences.CreatureOf(project.Id)).ToHashSet().SetEquals(Creature.All), "chaque projet a son personnage, et tous servent");
+        Check(projects[..5].Select(project => preferences.CreatureOf(project.Id)).SequenceEqual(first), "un projet qui s'ouvre ne change pas celui des autres");
+        preferences.Assign(projects);
+        Check(Creature.All.Contains(preferences.CreatureOf(projects[^1].Id)), "un projet de trop en partage un");
     }
 
     static void Silence(string path)
@@ -329,18 +339,27 @@ static class SelfTest
     {
         var statuses = Enum.GetValues<AgentStatus>();
         Check(Creature.All.All(creature => statuses.All(status => creature.Pixels(status) is { Length: 14 } rows
-            && rows.All(row => row.Length == 14 && row.All(".#LRY".Contains)) && rows[5..10].All(row => row[3..11] == "########"))), "chaque personnage tient dans la grille");
+            && rows.All(row => row.Length == 14 && row.All(".#LRYB".Contains)) && rows[5..10].All(row => row[3..11] == "########"))), "chaque personnage tient dans la grille");
+        Check(Creature.All.Select(creature => creature.Id).Distinct().Count() == Creature.All.Length && Creature.All.Select(creature => creature.Name).Distinct().Count() == Creature.All.Length, "chacun a son nom");
 
         // Une image est bonne si rien n'en sort, saut compris, et si le visage est toujours sur le corps.
         static bool Fits(Creature creature, Frame frame)
         {
             var (grounded, drawn) = ((frame with { Airborne = false }).Layers(creature), frame.Layers(creature));
-            return grounded[0] is { Length: 14 } body && body.All(row => row.Length == 14 && row.All(".#LRY".Contains))
+            return grounded[0] is { Length: 14 } body && body.All(row => row.Length == 14 && row.All(".#LRYB".Contains))
                 && (!frame.Airborne || grounded.All(layer => layer[0].All(cell => cell == '.')))
                 && drawn.All(layer => layer.Length <= 14)
                 && grounded[1..].All(layer => layer.Length <= 14 && layer.Index().All(row => (row.Item.Length is 0 or 14) && row.Item.All(".#oRM".Contains)
                     && row.Item.Index().All(cell => cell.Item switch { 'o' or 'R' => body[row.Index][cell.Index] == '#', '#' or 'M' => body[row.Index][cell.Index] == '.', _ => true })));
         }
+        DateTime[] seasons = [new(2026, 2, 28), new(2026, 3, 1), new(2026, 8, 31), new(2026, 9, 1), new(2026, 12, 1)];
+        var dressed = seasons.Select(date => Creature.All.Select(creature => creature.Dressed(date)).ToArray()).ToArray();
+        Check(dressed[0].Zip(dressed[4]).All(pair => pair.First.Body.SequenceEqual(pair.Second.Body)) && dressed[..4].Select(all => string.Concat(all[0].Body)).Distinct().Count() == 4, "un accessoire par saison, le même en décembre et en février");
+        Check(dressed.All(all => all.Zip(Creature.All).All(pair => pair.First.Head == pair.Second.Head && !pair.First.Body.SequenceEqual(pair.Second.Body)
+            && pair.First.Body.Zip(pair.Second.Body).Index().All(row => row.Item.First.Length == 14 && row.Item.First.Zip(row.Item.Second).All(cell => cell.First == cell.Second
+                || (row.Index is 8 or 9 && cell.Second == '#' && "WCNBLRY".Contains(cell.First)))))), "il ne couvre que le corps, sous le visage, et jamais la plante");
+        Check(dressed.All(all => all.All(creature => new Frame(plant => plant.Bud, [], Airborne: true).Layers(creature)[0][10] == creature.Body[8])), "il suit le saut de joie");
+
         (AgentStatus Status, int Steps)[] animations = [(AgentStatus.Working, Animation.LoopSteps), (AgentStatus.NeedsApproval, Animation.LoopSteps),
             (AgentStatus.Asking, Animation.LoopSteps), (AgentStatus.Done, Animation.JoySteps)];
         foreach (var (status, steps) in animations)

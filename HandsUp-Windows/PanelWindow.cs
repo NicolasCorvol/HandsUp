@@ -370,7 +370,7 @@ sealed class PanelWindow : Window
     }
 
     Face FaceOf(Agent agent) =>
-        new(app.Preferences.CreatureOf(agent.Folder), AgentColor.All[app.Preferences.ColorOf(agent)].Brush, agent.State, agent.IsAwaitingTasks, since: agent.IsSnoozed ? null : agent.Since);
+        new(app.Preferences.CreatureOf(agent.Folder).Dressed(DateTime.Today), AgentColor.All[app.Preferences.ColorOf(agent)].Brush, agent.State, agent.IsAwaitingTasks, since: agent.IsSnoozed ? null : agent.Since);
 
     FrameworkElement List()
     {

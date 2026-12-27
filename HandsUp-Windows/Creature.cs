@@ -9,12 +9,21 @@ namespace HandsUp;
 /// Pour en ajouter un, garder pleines les colonnes 3 à 10 des lignes 5 à 9 (la place du visage) et
 /// vide le coin en haut à gauche (la place de « ! » et « ? »).
 ///
-/// `#` la couleur de l'agent, `L` feuille, `R` pétale, `Y` cœur de fleur, `.` rien.
+/// `#` la couleur de l'agent, `L` feuille, `R` pétale, `Y` cœur de fleur, `B` brun, `.` rien. Les
+/// accessoires de saison ajoutent `W` blanc, `C` rouge et `N` bleu marine.
 /// `Swaying`, `Bud` et `Opening` ne servent qu'aux animations. `Bud` laisse sa première ligne vide : la
 /// place du saut de joie.
 sealed record Creature(string Id, string Name, Creature.Plant Head, string[] Body)
 {
-    public sealed record Plant(string[] Growing, string[] Flowering, string[] Wilted, string[] Swaying, string[] Bud, string[] Opening);
+    public sealed record Plant(string[] Growing, string[] Flowering, string[] Wilted, string[] Swaying, string[] Bud, string[] Opening)
+    {
+        /// La même plante entre deux oreilles. En bouton, la première ligne reste vide : les oreilles se tassent pour le saut.
+        public Plant Between(params string[] ears)
+        {
+            string[] Add(string[] rows) => [.. rows.Zip(ears, (row, ear) => string.Concat(row.Zip(ear, (plant, cell) => cell == '.' ? plant : cell)))];
+            return new(Add(Growing), Add(Flowering), Add(Wilted), Add(Swaying), [Bud[0], .. Add(Bud)[1..]], Add(Opening));
+        }
+    }
 
     static readonly Plant Sprout = new(
         ["......LL......", ".....LL.......", "......L......."],
@@ -49,7 +58,55 @@ sealed record Creature(string Id, string Name, Creature.Plant Head, string[] Bod
         new("Turnip", "Navet", Leaves, [
             "...########...", "..##########..", "..##########..", "..##########..", "..##########..", "..##########..",
             "...########...", "....######....", ".....####.....", "......##......", "......#......."]),
+        new("Mushroom", "Champignon", Sprout, [
+            "....##YY##....", "..#Y######Y#..", "..##########..", "..##########..", "..##########..", "..##########..",
+            "...########...", "....######....", "....######....", "....######....", "....######...."]),
+        new("Octopus", "Poulpe", Sprout, [
+            "...########...", "..##########..", "..##########..", "..##########..", "..##########..", "..##########..",
+            "..##########..", "..##########..", ".############.", "##.##.##.##.##", "#...#....#...#"]),
+        new("Cactus", "Cactus en pot", Sprout, [
+            "....#L##L#....", "...##L##L##...", "..##########..", "..##########..", "..##########..", "..##########..",
+            "...########...", "...########...", "...########...", "..RRRRRRRRRR..", "...RRRRRRRR..."]),
+        new("Cat", "Chat", Sprout.Between("...#......#...", "...##....##...", "..###....###.."), [
+            "..##########..", "..##########..", "..##########..", "..##########..", "..##########..", "..##########..",
+            "...########...", "....######....", "....######....", "...########..#", "...##.##.####."]),
+        new("Rabbit", "Lapin", Sprout.Between("...##....##...", "...#R....R#...", "...#R....R#..."), [
+            "...########...", "..##########..", "..##########..", "..##########..", "..##########..", "..##########..",
+            "...########...", "....######....", "...########...", "...########...", "..####..####.."]),
+        new("Acorn", "Gland", Sprout, [
+            "...BBBBBBBB...", "..BBBBBBBBBB..", "..##########..", "..##########..", "..##########..", "..##########..",
+            "...########...", "...########...", "....######....", ".....####.....", "......##......"]),
+        new("Bee", "Abeille", Sprout.Between("..............", "...B......B...", "....B....B...."), [
+            "...########...", "..BBBBBBBBBB..", "..##########..", "..##########..", "..##########..", "..##########..",
+            "..##########..", "..BBBB##BBBB..", "..##########..", "...BBBBBBBB...", "......BB......"]),
+        new("Strawberry", "Fraise", Leaves, [
+            "..##########..", "..#Y##Y##Y##..", "..##########..", "..##########..", "..##########..", "..##########..",
+            "...########...", "...#Y####Y#...", "....######....", ".....#Y##.....", "......##......"]),
+        new("Sunflower", "Tournesol", Sprout, [
+            "...Y.YYYY.Y...", "..YYYYYYYYYY..", "..Y########Y..", "...########...", "..Y########Y..", "...########...",
+            "..Y########Y..", "..YY######YY..", "...Y######Y...", "....YYLLYY....", "....LLLLLL...."]),
     ];
+
+    /// Un accessoire par saison, porté sous le visage : hiver, printemps, été, automne.
+    static readonly string[][] Accessories =
+    [
+        ["CCWCCWCCWCCWCC", "........CC...."], // une écharpe
+        ["LRYRLRYRLRYRLR"],                   // un collier de fleurs
+        ["NNWWNNWWNNWWNN"],                   // une bouée
+        ["BYBBYBBYBBYBBY"],                   // une guirlande de feuilles mortes
+    ];
+
+    /// Le personnage avec l'accessoire de la saison. Il fait partie du corps : il en suit la forme et les gestes.
+    public Creature Dressed(DateTime date)
+    {
+        const int row = 11 - 3;
+        var accessory = Accessories[date.Month % 12 / 3];
+        return this with
+        {
+            Body = [.. Body.Select((cells, y) => y - row is >= 0 and var index && index < accessory.Length
+                ? string.Concat(cells.Zip(accessory[index], (cell, worn) => cell == '#' && worn != '.' ? worn : cell)) : cells)],
+        };
+    }
 
     public static Creature? Named(string? id) => All.FirstOrDefault(creature => creature.Id == id);
 
@@ -150,7 +207,7 @@ sealed class Face : FrameworkElement
 {
     public const double Side = 35;
     static readonly Brush Leaf = Theme.Solid(0x66B34D), Petal = Theme.Solid(0xF0617A), Heart = Theme.Solid(0xFFD44D),
-        Ink = Theme.Solid(0x1F1F1F), Mark = Theme.Solid(0xFF9500);
+        Ink = Theme.Solid(0x1F1F1F), Mark = Theme.Solid(0xFF9500), Crimson = Theme.Solid(0xC43B45), Navy = Theme.Solid(0x2F4F8F), Brown = Theme.Solid(0x8A5230);
 
     /// Les personnages visibles qui bougent. Un seul minuteur pour tous, arrêté quand il n'y en a plus.
     static readonly List<Face> moving = [];
@@ -227,7 +284,8 @@ sealed class Face : FrameworkElement
 
     Brush? BrushOf(char character) => character switch
     {
-        '#' => color, 'L' => Leaf, 'R' => Petal, 'Y' => Heart, 'o' => Ink, 'M' => Mark, _ => null,
+        '#' => color, 'L' => Leaf, 'R' => Petal, 'Y' => Heart, 'o' => Ink, 'M' => Mark,
+        'W' => Theme.White, 'C' => Crimson, 'N' => Navy, 'B' => Brown, _ => null,
     };
 
     /// Bras (`#`), yeux et bouche (`o`), joues (`R`) et signe (`M`), dessinés par-dessus le corps.
