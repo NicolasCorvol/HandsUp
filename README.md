@@ -32,7 +32,7 @@ Optional: [answer permission requests and questions from HandsUp](#answering-fro
 - **Right-click an agent or a project's name:** snooze it for a while. A snoozed agent stays in the list with a moon, but no longer opens the window or reminds you until the snooze ends.
 - **Right-click the hand in the menu bar:** fold finished agents, pause pop-ups, let the Mac sleep.
 - **While you are away:** the Mac stays awake as long as an agent works, and you are reminded every five minutes of one that waits for you.
-- **Characters:** they type while working or waiting for background tasks, wave when they need you, and briefly celebrate when they finish. They stay still when macOS Reduce Motion is enabled or the agent is snoozed.
+- **Characters:** they type while working, wave when they need you, and briefly celebrate when they finish. They stay still when macOS Reduce Motion is enabled or the agent is snoozed.
 - **Wheel at the bottom:** how much of your Claude plan is used.
 
 ## Answering from HandsUp

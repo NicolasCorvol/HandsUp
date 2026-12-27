@@ -201,7 +201,7 @@ func refusesAnythingButATerminalDevice(tty: String) {
     #expect(FaceAnimation.step(status: .done, awaiting: false, since: start.timeIntervalSince1970, at: start) == 0)
     #expect(FaceAnimation.step(status: .done, awaiting: false, since: start.timeIntervalSince1970,
                                at: start.addingTimeInterval(2.75)) == nil)
-    #expect(FaceAnimation.step(status: .done, awaiting: true, since: start.timeIntervalSince1970, at: start) != nil)
+    #expect(FaceAnimation.step(status: .done, awaiting: true, since: start.timeIntervalSince1970, at: start) == nil)
 }
 
 @Test func projectsGetDifferentCreaturesAndTheirAgentsDifferentColours() {
@@ -249,6 +249,14 @@ func refusesAnythingButATerminalDevice(tty: String) {
 
     let running = try stop(#"{"type":"shell"},{"type":"subagent"},{"type":"monitor"}"#)
     #expect(running.background == 3 && running.isAwaitingTasks && running.label == "Replied · 1 agent · 2 tasks")
+    #expect(tasks.report(of: "abc", since: Date(timeIntervalSince1970: 1),
+                         now: Date().addingTimeInterval(BackgroundTasks.reportLifetime + 1)) == nil)
+    let reportFile = tasks.url.appendingPathComponent(StateDirectory.fileName(source: ClaudeAdapter.source, id: "abc"))
+    try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-BackgroundTasks.reportLifetime - 1)],
+                                          ofItemAtPath: reportFile.path)
+    adapter.refresh()
+    #expect(try #require(output.load().first).background == nil)
+    _ = try stop(#"{"type":"shell"},{"type":"subagent"},{"type":"monitor"}"#)
     var folding = Folding()
     folding.foldFinished([running])
     #expect(!folding.isFolded(running))

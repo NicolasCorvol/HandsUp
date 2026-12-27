@@ -5,6 +5,9 @@ import HandsUpCore
 /// Code's Stop hook says so, and UserPromptSubmit that the agent has started again, also when a task
 /// wakes it. The adapter reads it back. Only two numbers are kept: all tasks, and the agents among them.
 public struct BackgroundTasks: Sendable {
+    /// Stop reports are snapshots. Claude Code does not always send a hook when a background task
+    /// disappears, so an old snapshot must not keep showing a task indefinitely.
+    static let reportLifetime: TimeInterval = 30 * 60
     public static var defaultURL: URL {
         StateDirectory.supportURL.appendingPathComponent("background", isDirectory: true)
     }
@@ -38,10 +41,10 @@ public struct BackgroundTasks: Sendable {
 
     /// Nil when there is none. A number written before `since` is about an earlier process, or an
     /// earlier turn.
-    func report(of session: String, since: Date) -> (count: Int, agents: Int, date: Date)? {
+    func report(of session: String, since: Date, now: Date = Date()) -> (count: Int, agents: Int, date: Date)? {
         let file = file(session)
         guard let written = try? FileManager.default.attributesOfItem(atPath: file.path)[.modificationDate] as? Date,
-              written >= since,
+              written >= since, now.timeIntervalSince(written) < Self.reportLifetime,
               let text = try? String(contentsOf: file, encoding: .utf8)
         else { return nil }
         let numbers = text.split(separator: " ").compactMap { Int($0) }
