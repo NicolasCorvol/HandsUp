@@ -37,6 +37,8 @@ Pour recompiler après une modification du code, quittez d'abord HandsUp.
 | Pose une question | il attend votre réponse |
 | Prêt | conversation ouverte, rien n'a encore été demandé |
 
+Le personnage s'anime quand l'agent travaille, vous attend ou vient de terminer. Le reste du temps, ou si les animations sont désactivées dans Windows, il ne bouge pas.
+
 ## Les trois options à activer vous-même
 
 Elles sont éteintes au départ. Chacune ajoute quelques lignes aux réglages de Claude Code (`%USERPROFILE%\.claude\settings.json`), **valables pour tous vos projets**. HandsUp vous demande votre accord et copie d'abord ce fichier à côté. Elles valent pour les conversations ouvertes ensuite. Le même menu les retire.

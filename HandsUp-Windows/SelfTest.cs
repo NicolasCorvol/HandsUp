@@ -281,5 +281,48 @@ static class SelfTest
         var statuses = Enum.GetValues<AgentStatus>();
         Check(Creature.All.All(creature => statuses.All(status => creature.Pixels(status) is { Length: 14 } rows
             && rows.All(row => row.Length == 14 && row.All(".#LRY".Contains)) && rows[5..10].All(row => row[3..11] == "########"))), "chaque personnage tient dans la grille");
+
+        // Une image est bonne si rien n'en sort, saut compris, et si le visage est toujours sur le corps.
+        static bool Fits(Creature creature, Frame frame)
+        {
+            var (grounded, drawn) = ((frame with { Airborne = false }).Layers(creature), frame.Layers(creature));
+            return grounded[0] is { Length: 14 } body && body.All(row => row.Length == 14 && row.All(".#LRY".Contains))
+                && (!frame.Airborne || grounded.All(layer => layer[0].All(cell => cell == '.')))
+                && drawn.All(layer => layer.Length <= 14)
+                && grounded[1..].All(layer => layer.Length <= 14 && layer.Index().All(row => (row.Item.Length is 0 or 14) && row.Item.All(".#oRM".Contains)
+                    && row.Item.Index().All(cell => cell.Item switch { 'o' or 'R' => body[row.Index][cell.Index] == '#', '#' or 'M' => body[row.Index][cell.Index] == '.', _ => true })));
+        }
+        (AgentStatus Status, int Steps)[] animations = [(AgentStatus.Working, Animation.LoopSteps), (AgentStatus.NeedsApproval, Animation.LoopSteps),
+            (AgentStatus.Asking, Animation.LoopSteps), (AgentStatus.Done, Animation.JoySteps)];
+        foreach (var (status, steps) in animations)
+            Check(Creature.All.All(creature => Enumerable.Range(0, steps).All(step => Fits(creature, Animation.Of(status, step)))), $"animation {status} : {steps} images entières pour chaque personnage");
+
+        var now = DateTimeOffset.FromUnixTimeSeconds(2_000_000_000);
+        int? Joy(double since, double later = 0) => Animation.Step(AgentStatus.Done, false, since, now.AddSeconds(later));
+        Check(Joy(2_000_000_000) == 0 && Joy(2_000_000_000, 1) == 4 && Joy(2_000_000_000, 2.74) == 10, "le saut de joie suit l'heure");
+        Check(Joy(2_000_000_000, 2.75) == null && Joy(1_999_990_000) == null && Joy(0) == null, "saut fini, ancien ou sans date : dessin fixe");
+        Check(Joy(2_000_000_001) == 0 && Joy(2_000_000_060) == null, "date un peu en avance : le saut commence ; loin dans le futur : dessin fixe");
+        Check(new[] { AgentStatus.Working, AgentStatus.NeedsApproval, AgentStatus.Asking }.All(status => new double[] { 0, 1, 2_000_000_060 }.All(since =>
+            Animation.Step(status, false, since, now.AddMilliseconds(1250)) == 5 && Animation.Step(status, false, since, now.AddSeconds(4)) == 0)), "les boucles ne dépendent que de l'heure");
+        Check(Animation.Step(AgentStatus.Done, true, 2_000_000_000, now) == null && Animation.Step(AgentStatus.Idle, false, 2_000_000_000, now) == null
+            && Animation.Step(AgentStatus.Unknown, false, 2_000_000_000, now) == null, "prêt, inconnu et tâches en cours restent immobiles");
+
+        // Un support de dessin sans fenêtre à l'écran suffit pour savoir ce que WPF tient pour visible.
+        var panel = new System.Windows.Controls.StackPanel();
+        using var source = new System.Windows.Interop.HwndSource(new System.Windows.Interop.HwndSourceParameters("essai") { WindowStyle = 0 }) { RootVisual = panel };
+        void Add(AgentStatus status, double? since) => panel.Children.Add(new Face(Creature.All[0], AgentColor.All[0].Brush, status, since: since));
+        var allowed = System.Windows.SystemParameters.ClientAreaAnimation;
+        Add(AgentStatus.Working, null);
+        Add(AgentStatus.Idle, 1);
+        Add(AgentStatus.Done, 1);
+        Check(!Face.IsClockRunning, "aucun minuteur pour des dessins fixes");
+        Add(AgentStatus.Working, 0);
+        Check(Face.IsClockRunning == allowed, "un minuteur dès qu'un personnage bouge, si Windows permet les animations");
+        panel.Visibility = System.Windows.Visibility.Hidden;
+        Check(!Face.IsClockRunning, "aucun minuteur quand tout est caché");
+        panel.Visibility = System.Windows.Visibility.Visible;
+        var resumed = Face.IsClockRunning == allowed;
+        panel.Children.Clear();
+        Check(resumed && !Face.IsClockRunning, "il reprend avec la fenêtre, et s'arrête avec le dernier personnage");
     }
 }
