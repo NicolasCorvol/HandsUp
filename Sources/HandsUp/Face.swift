@@ -22,7 +22,7 @@ struct Face: View {
                 TimelineView(.explicit((0...12).map { Date().addingTimeInterval(Double($0) * FaceAnimation.stepDuration) })) { timeline in
                     picture(at: timeline.date)
                 }
-            } else if animated && !reduceMotion && (status == .working || status.needsYou) {
+            } else if animated && !reduceMotion && (status == .working || status.needsYou || awaiting) {
                 TimelineView(.periodic(from: .now, by: FaceAnimation.stepDuration)) { timeline in
                     picture(at: timeline.date)
                 }
@@ -38,7 +38,7 @@ struct Face: View {
     private func picture(at date: Date?) -> some View {
         Canvas { context, _ in
             if let date, let step = FaceAnimation.step(status: status, awaiting: awaiting, since: since, at: date) {
-                for layer in FaceAnimation.frame(status: status, step: step).layers(for: creature) {
+                for layer in FaceAnimation.frame(status: awaiting ? .working : status, step: step).layers(for: creature) {
                     draw(layer, in: context)
                 }
             } else {

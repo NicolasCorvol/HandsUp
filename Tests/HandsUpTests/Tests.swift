@@ -201,7 +201,7 @@ func refusesAnythingButATerminalDevice(tty: String) {
     #expect(FaceAnimation.step(status: .done, awaiting: false, since: start.timeIntervalSince1970, at: start) == 0)
     #expect(FaceAnimation.step(status: .done, awaiting: false, since: start.timeIntervalSince1970,
                                at: start.addingTimeInterval(2.75)) == nil)
-    #expect(FaceAnimation.step(status: .done, awaiting: true, since: start.timeIntervalSince1970, at: start) == nil)
+    #expect(FaceAnimation.step(status: .done, awaiting: true, since: start.timeIntervalSince1970, at: start) != nil)
 }
 
 @Test func projectsGetDifferentCreaturesAndTheirAgentsDifferentColours() {

@@ -21,6 +21,9 @@ enum FaceAnimation {
 
     static func step(status: AgentStatus, awaiting: Bool, since: Double, at date: Date) -> Int? {
         let milliseconds = date.timeIntervalSince1970 * 1_000
+        if awaiting && status == .done {
+            return Int(milliseconds / (stepDuration * 1_000)) % loopSteps
+        }
         switch status {
         case .working, .needsApproval, .asking:
             return Int(milliseconds / (stepDuration * 1_000)) % loopSteps
