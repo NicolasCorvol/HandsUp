@@ -212,6 +212,8 @@ An answer given in VS Code is not reported to the hook. The app removes the butt
 
 **How.** A borderless panel that stays on top and does not take the keyboard, except to type a title (`PanelController.swift`). It unfolds when an agent finishes, asks or needs an approval. Folded, it is a strip of heads against the nearest screen edge (`ScreenEdge.swift`).
 
+Pop-ups can be paused for a while, until a typed time, or until resumed, and an agent or a project snoozed, from the moon at the bottom or by right-click (`Quiet.swift`). A typed time is read in 24-hour form (`14:30`, `14h30`, `1430`), today if still to come, otherwise tomorrow, in a small dialog (`PauseUntilDialog.swift`). A paused or snoozed agent no longer unfolds the window, blinks or reminds; what happened meanwhile is shown when the pause or the snooze ends. Timed pauses and snoozes are kept across launches.
+
 **Relies on** public macOS interfaces only (macOS 14 or later).
 
 **Watch out.** The window's size is computed by hand, in `AgentList.size` and `UsageFooter.height`. Anything added to the window must be counted there, or it gets cut off.

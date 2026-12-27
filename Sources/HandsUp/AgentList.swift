@@ -18,7 +18,7 @@ struct AgentList: View {
     /// The window is as wide as its longest title, within these limits.
     private static let textWidth: ClosedRange<CGFloat> = 132...180
 
-    static func size(_ groups: [AgentGroup], approvals: Approvals = Approvals(), branches: [String: String] = [:], limits: [UsageLimit], preferences: AgentPreferences, layout: PanelLayout) -> CGSize {
+    static func size(_ groups: [AgentGroup], approvals: Approvals = Approvals(), branches: [String: String] = [:], limits: [UsageLimit], preferences: AgentPreferences, layout: PanelLayout, quiet: Quiet) -> CGSize {
         let agents = groups.flatMap(\.agents)
         let count = CGFloat(max(agents.count, 1))
         let groupCount = CGFloat(max(groups.count, 1))
@@ -36,20 +36,23 @@ struct AgentList: View {
             (text as NSString).size(withAttributes: [.font: NSFont.preferredFont(forTextStyle: style)]).width
         }
         let titles = visible.map { agent -> CGFloat in
+            // A snoozed row has a small moon before its fold arrow.
+            let badge: CGFloat = quiet.isSnoozed(agent) ? 16 : 0
             guard folding.isFolded(agent) else {
                 // The number of tasks makes the state longer than a short title.
                 let state = agent.isAwaitingTasks ? [agent.label, agent.duration(at: Date())].compactMap { $0 }.joined(separator: " · ") : ""
-                return max(width(preferences.title(for: agent), .callout), width(state, .caption1))
+                return max(width(preferences.title(for: agent), .callout), width(state, .caption1)) + badge
             }
             // A folded row has its title and state side by side, and no character.
             let state = [agent.shortLabel, agent.duration(at: Date())].compactMap { $0 }.joined(separator: " · ")
-            return width(preferences.title(for: agent), .caption1) + width(state, .caption1) + 20 - Face.size
+            return width(preferences.title(for: agent), .caption1) + width(state, .caption1) + 20 - Face.size + badge
         }
         // A folded project's header also has to fit; it starts left of the titles.
         let headers = groups.map { group in
             let branch = group.folder.flatMap { branches[$0] } ?? ""
             let folded = folding.isFolded(project: group.id) ? summary(of: group, folding) : ""
-            return width(group.name + branch + folded, .headline) - Face.size
+            let badge: CGFloat = quiet.projectSnoozeEnd(group.folder) != nil ? 12 : 0
+            return width(group.name + branch + folded, .headline) - Face.size + badge
         }
         let longest = (titles + headers).max() ?? 0
         var text = layout.renaming != nil ? textWidth.upperBound : min(max(ceil(longest) + 2, textWidth.lowerBound), textWidth.upperBound)
@@ -81,6 +84,7 @@ struct AgentList: View {
     @ObservedObject var store: AgentStore
     @ObservedObject var preferences: AgentPreferences
     @ObservedObject var layout: PanelLayout
+    @ObservedObject var quiet: Quiet
     var toggle: () -> Void
 
     var body: some View {
@@ -133,7 +137,7 @@ struct AgentList: View {
                 header(group)
                 ForEach(group.agents.filter { !preferences.folding.isHidden($0) }) { agent in
                     if preferences.folding.isFolded(agent) {
-                        FoldedRow(agent: agent, title: preferences.title(for: agent), open: { store.open(agent) },
+                        FoldedRow(agent: agent, title: preferences.title(for: agent), quiet: quiet, open: { store.open(agent) },
                                   unfold: { preferences.toggleFold(agent) })
                             .frame(height: Self.foldedRowHeight)
                             .overlay(alignment: .trailing) {
@@ -146,6 +150,8 @@ struct AgentList: View {
                                     preferences.toggleFold(agent)
                                     layout.renaming = agent.key
                                 }
+                                Divider()
+                                SnoozeMenu(agent: agent, quiet: quiet)
                                 if agent.pid != nil {
                                     Divider()
                                     Button("End Session") { store.end(agent) }
@@ -160,7 +166,7 @@ struct AgentList: View {
                     }
                 }
             }
-            UsageFooter(limits: store.limits, expanded: $layout.showingUsage)
+            UsageFooter(limits: store.limits, expanded: $layout.showingUsage, quiet: quiet)
         }
     }
 
@@ -177,6 +183,9 @@ struct AgentList: View {
                     Text(branch).truncationMode(.middle)
                 }
                 if folded { Text(Self.summary(of: group, preferences.folding)).foregroundStyle(.tertiary) }
+                if let help = quiet.projectSnoozeHelp(group.folder) {
+                    Image(systemName: "moon.fill").font(.system(size: 8)).foregroundStyle(.indigo).help(help)
+                }
             }
             .font(.caption).foregroundStyle(.secondary).lineLimit(1)
             .padding(.leading, 8).padding(.trailing, 26)
@@ -185,7 +194,11 @@ struct AgentList: View {
         }
         .buttonStyle(.plain)
         .help(group.folder ?? "")
-        .contextMenu { CreatureMenu(folder: group.folder, preferences: preferences) }
+        .contextMenu {
+            CreatureMenu(folder: group.folder, preferences: preferences)
+            Divider()
+            ProjectSnoozeMenu(folder: group.folder, quiet: quiet)
+        }
     }
 
     private func card(_ agent: AgentRecord, _ approval: PendingApproval) -> some View {
@@ -207,7 +220,7 @@ struct AgentList: View {
     }
 
     private func row(_ agent: AgentRecord) -> some View {
-        AgentRow(agent: agent, preferences: preferences, layout: layout, open: { store.open(agent) },
+        AgentRow(agent: agent, preferences: preferences, layout: layout, quiet: quiet, open: { store.open(agent) },
                  foldFinished: { preferences.foldFinished(store.agents) },
                  end: { store.end(agent) })
             .frame(height: Self.rowHeight)
@@ -264,6 +277,7 @@ private struct AgentRow: View {
     var agent: AgentRecord
     @ObservedObject var preferences: AgentPreferences
     @ObservedObject var layout: PanelLayout
+    @ObservedObject var quiet: Quiet
     var open: () -> Void
     var foldFinished: () -> Void
     var end: () -> Void
@@ -290,6 +304,8 @@ private struct AgentRow: View {
                 Menu("Character for the Whole Project") {
                     CreatureMenu(folder: agent.folder, preferences: preferences)
                 }
+                Divider()
+                SnoozeMenu(agent: agent, quiet: quiet)
                 if agent.pid != nil {
                     Divider()
                     Button("End Session", action: end)
@@ -306,6 +322,11 @@ private struct AgentRow: View {
                 StatusLine(agent: agent)
             }
             Spacer(minLength: 0)
+            if quiet.isSnoozed(agent) {
+                Image(systemName: "moon.fill").font(.system(size: 8)).foregroundStyle(.indigo)
+                    .help(quiet.snoozeHelp(for: agent) ?? "Snoozed")
+                    .accessibilityLabel("Snoozed")
+            }
         }
         .padding(.leading, 6).padding(.trailing, 6 + AgentList.arrowWidth)
         .frame(maxHeight: .infinity)
@@ -336,6 +357,7 @@ private struct FoldArrow: View {
 private struct FoldedRow: View {
     var agent: AgentRecord
     var title: String
+    @ObservedObject var quiet: Quiet
     var open: () -> Void
     var unfold: () -> Void
     @State private var hovered = false
@@ -355,6 +377,11 @@ private struct FoldedRow: View {
             HStack(spacing: 6) {
                 Text(title).font(.caption).lineLimit(1)
                 Spacer(minLength: 0)
+                if quiet.isSnoozed(agent) {
+                    Image(systemName: "moon.fill").font(.system(size: 8)).foregroundStyle(.indigo)
+                        .help(quiet.snoozeHelp(for: agent) ?? "Snoozed")
+                        .accessibilityLabel("Snoozed")
+                }
                 StatusLine(agent: agent, short: true).fixedSize()
             }
             .padding(.leading, 20).padding(.trailing, 8 + AgentList.arrowWidth)
@@ -436,6 +463,45 @@ private struct CreatureMenu: View {
         renderer.scale = 2
         return renderer.nsImage.map { (creature.id, $0) }
     })
+}
+
+/// Right-click on an agent: silence it for a while.
+private struct SnoozeMenu: View {
+    var agent: AgentRecord
+    @ObservedObject var quiet: Quiet
+
+    var body: some View {
+        Menu("Snooze") {
+            if quiet.agentSnoozeEnd(agent) != nil {
+                Button("Cancel Snooze") { quiet.unsnooze(agent) }
+                Divider()
+            } else if let until = quiet.projectSnoozeEnd(agent.folder) {
+                Button("Snoozed with project until \(Quiet.describe(until))") {}.disabled(true)
+                Divider()
+            }
+            ForEach(Quiet.SnoozeChoice.all) { choice in
+                Button(choice.title) { quiet.snooze(agent, until: choice.end(Date())) }
+            }
+        }
+    }
+}
+
+/// Right-click on a project's name: silence all its agents for a while.
+private struct ProjectSnoozeMenu: View {
+    var folder: String?
+    @ObservedObject var quiet: Quiet
+
+    var body: some View {
+        Menu("Snooze Project") {
+            if quiet.projectSnoozeEnd(folder) != nil {
+                Button("Cancel Snooze") { quiet.unsnooze(project: folder) }
+                Divider()
+            }
+            ForEach(Quiet.SnoozeChoice.all) { choice in
+                Button(choice.title) { quiet.snooze(project: folder, until: choice.end(Date())) }
+            }
+        }
+    }
 }
 
 /// Right-click on an agent: choose the colour of its conversation.

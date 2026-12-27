@@ -19,6 +19,8 @@ final class AgentStore: ObservableObject {
     private(set) var overdue: Set<String> = []
     @Published private(set) var approvals = Approvals()
     var onChange: () -> Void = {}
+    /// Agents that must not be counted for reminders, because they are snoozed.
+    var silenced: (AgentRecord) -> Bool = { _ in false }
 
     var groups: [AgentGroup] {
         Dictionary(grouping: agents, by: \.folder).map { AgentGroup(folder: $0.key, agents: $0.value) }
@@ -49,13 +51,16 @@ final class AgentStore: ObservableObject {
         self.timer = timer
     }
 
+    /// Lets the app ask for an immediate refresh after a snooze starts or ends.
+    func refreshNow() { refresh() }
+
     private func refresh() {
         // A fixed order, so rows do not move under the mouse.
         let latest = directory.load().sorted { $0.key < $1.key }
         let used = usage.load().flatMap(\.limits)
         let checkedOut = Dictionary(Set(latest.compactMap(\.folder)).compactMap { folder in gitBranch(of: folder).map { (folder, $0) } },
                                     uniquingKeysWith: { first, _ in first })
-        let late = reminders(latest, now: Date())
+        let late = reminders(latest.filter { !silenced($0) }, now: Date())
         var asked = approvals
         let dropped = asked.update(latest, now: Date())
         guard latest != agents || used != limits || checkedOut != branches || late != overdue || asked != approvals else { return }

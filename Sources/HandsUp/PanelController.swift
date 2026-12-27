@@ -12,6 +12,7 @@ final class PanelController: NSObject, NSWindowDelegate {
 
     private let store: AgentStore
     private let preferences: AgentPreferences
+    private let quiet: Quiet
     private let panel = KeyPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     private let layout = PanelLayout()
     /// The unfolded window as the user last placed it. Its size follows the content.
@@ -20,16 +21,16 @@ final class PanelController: NSObject, NSWindowDelegate {
     private var stripOrigin: NSPoint?
     private var signalled: Set<String>?
     private var reminded: Set<String>?
-    static let pausedKey = "paused"
     private static let alertedKey = "alertedLimits"
     /// The only place where the window may be.
     private var expected = NSRect.zero
     /// Mouse and window positions when the current drag began.
     private var dragStart: (mouse: NSPoint, window: NSPoint)?
 
-    init(store: AgentStore, preferences: AgentPreferences) {
+    init(store: AgentStore, preferences: AgentPreferences, quiet: Quiet) {
         self.store = store
         self.preferences = preferences
+        self.quiet = quiet
         let screen = NSScreen.main?.visibleFrame ?? .zero
         placed = UserDefaults.standard.string(forKey: Self.positionKey).map(NSRectFromString)
             ?? NSRect(x: screen.maxX - 212, y: screen.maxY - 112, width: 200, height: 100)
@@ -41,7 +42,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         panel.isOpaque = false
         panel.isMovable = false
         panel.becomesKeyOnlyIfNeeded = true
-        let list = AgentList(store: store, preferences: preferences, layout: layout) { [weak self] in self?.toggle() }
+        let list = AgentList(store: store, preferences: preferences, layout: layout, quiet: quiet) { [weak self] in self?.toggle() }
         panel.contentView = PanelView(rootView: DraggableContent(
             layout: layout, content: list, drag: { [weak self] in self?.drag() }, drop: { [weak self] in self?.drop() }))
         layout.renamingChanged = { [weak self] in self?.renamingChanged() }
@@ -56,22 +57,30 @@ final class PanelController: NSObject, NSWindowDelegate {
 
     func agentsChanged() {
         // `since` is part of the key, so a second question from the same agent is a new signal.
-        let signals = Set(store.agents.filter { $0.state.needsYou || $0.state == .done }.map { "\($0.key) \($0.since)" })
+        let signals = Set(store.agents.filter { !quiet.isSnoozed($0) && ($0.state.needsYou || $0.state == .done) }
+            .map { "\($0.key) \($0.since)" })
+        let overdue = store.overdue
         // What was already there when the app started is not news.
         let isNews = signalled.map { !signals.isSubset(of: $0) } ?? false
+        let isReminder = reminded.map { !overdue.isSubset(of: $0) } ?? false
+        if quiet.isPaused {
+            // What happened during the pause is kept for when it ends.
+            if signalled == nil { signalled = signals }
+            if reminded == nil { reminded = overdue }
+            if isDragging { return }
+            updateLayout()
+            return
+        }
         signalled = signals
+        reminded = overdue
         let isLow = newLowAllowance()
-        let isReminder = reminded.map { !store.overdue.isSubset(of: $0) } ?? false
-        reminded = store.overdue
         if isDragging { return }
-        // While paused, the window stays as it is.
-        let isPaused = UserDefaults.standard.bool(forKey: Self.pausedKey)
-        if layout.tucked, !isPaused, isNews || isLow || isReminder {
+        if layout.tucked, isNews || isLow || isReminder {
             unfold()
         } else {
             updateLayout()
             // Each new answer or request shows, also in a window that is already open.
-            if isNews || isReminder, !isPaused { blink() }
+            if isNews || isReminder { blink() }
         }
     }
 
@@ -165,7 +174,7 @@ final class PanelController: NSObject, NSWindowDelegate {
 
     // MARK: Unfolded
 
-    private var contentSize: NSSize { AgentList.size(store.groups, approvals: store.approvals, branches: store.branches, limits: store.limits, preferences: preferences, layout: layout) }
+    private var contentSize: NSSize { AgentList.size(store.groups, approvals: store.approvals, branches: store.branches, limits: store.limits, preferences: preferences, layout: layout, quiet: quiet) }
 
     private func placeUnfolded() {
         let size = contentSize

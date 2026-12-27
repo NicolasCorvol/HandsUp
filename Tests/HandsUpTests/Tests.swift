@@ -374,6 +374,127 @@ func drawsSheet() throws {
     #expect(gitBranch(of: worktree.path) == "0123456")
 }
 
+private func temporaryDefaults() -> (UserDefaults, String) {
+    let name = "handsup-test-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: name)!
+    defaults.removePersistentDomain(forName: name)
+    return (defaults, name)
+}
+
+@Test func timedPauseAndSnoozesExpire() {
+    let (defaults, name) = temporaryDefaults()
+    defer { defaults.removePersistentDomain(forName: name) }
+    var clock = Date(timeIntervalSince1970: 1_000_000)
+    let quiet = Quiet(defaults: defaults, now: { clock })
+    var changes = 0
+    quiet.onChange = { changes += 1 }
+
+    quiet.pause(for: 30 * 60)
+    #expect(quiet.isPaused && quiet.pauseLabel() == "30 min")
+    clock = clock.addingTimeInterval(30 * 60)
+    quiet.expire()
+    #expect(!quiet.isPaused)
+    let afterPause = changes
+
+    let agent = AgentRecord(source: "t", id: "a", title: "", folder: "/p", state: .asking, since: 0, pid: nil, open: nil)
+    quiet.snooze(agent, until: clock.addingTimeInterval(10 * 60))
+    #expect(quiet.isSnoozed(agent))
+    quiet.expire(at: clock.addingTimeInterval(10 * 60))
+    #expect(!quiet.isSnoozed(agent))
+
+    quiet.snooze(project: "/p", until: clock.addingTimeInterval(60 * 60))
+    #expect(quiet.isSnoozed(agent) && quiet.projectSnoozeEnd("/p") != nil)
+    quiet.unsnooze(project: "/p")
+    #expect(!quiet.isSnoozed(agent))
+    #expect(changes > afterPause)
+}
+
+@Test func pauseAndSnoozesSurviveARestart() {
+    let (defaults, name) = temporaryDefaults()
+    defer { defaults.removePersistentDomain(forName: name) }
+    let clock = Date(timeIntervalSince1970: 2_000_000)
+    let first = Quiet(defaults: defaults, now: { clock })
+    first.pause(for: 60 * 60)
+    let agent = AgentRecord(source: "t", id: "a", title: "", folder: "/p", state: .done, since: 0, pid: nil, open: nil)
+    first.snooze(agent, until: clock.addingTimeInterval(10 * 60))
+
+    let second = Quiet(defaults: defaults, now: { clock })
+    #expect(second.isPaused && second.pauseLabel() == "1 h 00")
+    #expect(second.isSnoozed(agent))
+    // A timed pause that ended while the app was closed is over.
+    let later = Quiet(defaults: defaults, now: { clock.addingTimeInterval(2 * 60 * 60) })
+    #expect(!later.isPaused)
+}
+
+@Test func indefinitePauseLastsUntilResumed() {
+    let (defaults, name) = temporaryDefaults()
+    defer { defaults.removePersistentDomain(forName: name) }
+    let quiet = Quiet(defaults: defaults, now: { Date(timeIntervalSince1970: 1_000_000) })
+    quiet.pauseIndefinitely()
+    #expect(quiet.isPaused && quiet.pauseLabel() == "Paused")
+    quiet.expire(at: Date(timeIntervalSince1970: 10_000_000))
+    #expect(quiet.isPaused)
+    quiet.resume()
+    #expect(!quiet.isPaused)
+}
+
+@Test func nextNineOClockIsTodayOrTomorrowAtNine() {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "Europe/Paris")!
+    let late = calendar.date(from: DateComponents(year: 2026, month: 12, day: 24, hour: 23, minute: 30))!
+    let tomorrow = Quiet.nextNineOClock(after: late, calendar: calendar)
+    #expect(calendar.component(.day, from: tomorrow) == 25)
+    #expect(calendar.component(.hour, from: tomorrow) == 9)
+    // At 1:41 the next 9:00 is the same morning, not the next day.
+    let early = calendar.date(from: DateComponents(year: 2026, month: 12, day: 24, hour: 1, minute: 41))!
+    let sameMorning = Quiet.nextNineOClock(after: early, calendar: calendar)
+    #expect(calendar.component(.day, from: sameMorning) == 24)
+    #expect(calendar.component(.hour, from: sameMorning) == 9)
+    // Exactly at 9:00, the pause lasts until 9:00 the next day.
+    let atNine = calendar.date(from: DateComponents(year: 2026, month: 12, day: 24, hour: 9, minute: 0))!
+    let nextDay = Quiet.nextNineOClock(after: atNine, calendar: calendar)
+    #expect(calendar.component(.day, from: nextDay) == 25)
+}
+
+@Test func readsATimeOfDay() {
+    func h(_ text: String) -> (Int, Int)? { Quiet.time(from: text).map { ($0.hour, $0.minute) } }
+    #expect(h("14h30")?.0 == 14 && h("14h30")?.1 == 30)
+    #expect(h("14:30")?.0 == 14 && h("14:30")?.1 == 30)
+    #expect(h("14")?.0 == 14 && h("14")?.1 == 0)
+    #expect(h("9h")?.0 == 9 && h("9h")?.1 == 0)
+    #expect(h(" 14 h 5 ")?.0 == 14 && h(" 14 h 5 ")?.1 == 5)
+    #expect(h("1430")?.0 == 14 && h("1430")?.1 == 30)
+    #expect(h("930")?.0 == 9 && h("930")?.1 == 30)
+    #expect(h("14.30")?.0 == 14 && h("14.30")?.1 == 30)
+    #expect(h("14h30min")?.0 == 14 && h("14h30min")?.1 == 30)
+    for bad in ["", " ", "24", "24:00", "14:60", "14h61", "abc", "9am", "1:2:3", ":30", "12345"] {
+        #expect(Quiet.time(from: bad) == nil, "\(bad)")
+    }
+}
+
+@Test func aTypedTimeIsTodayOrTomorrow() throws {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "Europe/Paris")!
+    let morning = calendar.date(from: DateComponents(year: 2026, month: 12, day: 24, hour: 10, minute: 0))!
+    let evening = calendar.date(from: DateComponents(year: 2026, month: 12, day: 24, hour: 16, minute: 0))!
+    let afternoon = calendar.date(from: DateComponents(year: 2026, month: 12, day: 24, hour: 14, minute: 30))!
+    let tomorrowAfternoon = calendar.date(from: DateComponents(year: 2026, month: 12, day: 25, hour: 14, minute: 30))!
+
+    let today = try #require(Quiet.nextTime(from: "14h30", after: morning, calendar: calendar))
+    #expect(today == afternoon)
+    #expect(Quiet.nextTime(from: "14h30", after: evening, calendar: calendar) == tomorrowAfternoon)
+    // At the time itself, the next one is tomorrow.
+    #expect(Quiet.nextTime(from: "14:30", after: afternoon, calendar: calendar) == tomorrowAfternoon)
+    #expect(Quiet.nextTime(from: "nope", after: morning, calendar: calendar) == nil)
+
+    // A typed time pauses until then.
+    let (defaults, name) = temporaryDefaults()
+    defer { defaults.removePersistentDomain(forName: name) }
+    let quiet = Quiet(defaults: defaults, now: { morning })
+    quiet.pause(until: today)
+    #expect(quiet.isPaused && quiet.pauseLabel() == "4 h 30")
+}
+
 private let permission = Data(#"{"session_id":"abc","tool_name":"Bash","tool_input":{"description":"List","command":"ls -a"}}"#.utf8)
 
 @Test func hookShowsEveryFieldAndSpellsOutHiddenCharacters() throws {

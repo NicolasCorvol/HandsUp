@@ -27,9 +27,10 @@ Optional: [answer permission requests and questions from HandsUp](#answering-fro
 
 - **Arrow in the corner:** tuck the window into a strip of heads.
 - **Arrow on an agent, or a project's name:** fold it. It comes back when its state changes.
-- **Right-click an agent:** rename it, change its colour or its project's character, or end its session (its process is stopped; it asks first if the agent has not finished).
-- **Moon at the bottom:** pause pop-ups.
-- **Right-click the hand in the menu bar:** fold finished agents, let the Mac sleep.
+- **Right-click an agent:** rename it, change its colour or its project's character, snooze it, or end its session (its process is stopped; it asks first if the agent has not finished).
+- **Moon at the bottom:** pause pop-ups for 30 minutes, an hour, two hours, until the next 9:00, until a time you type (such as 14h30), or until you resume; the moon shows how long is left. Pop-ups that arrived during the pause come back when it ends.
+- **Right-click an agent or a project's name:** snooze it for a while. A snoozed agent stays in the list with a moon, but no longer opens the window or reminds you until the snooze ends.
+- **Right-click the hand in the menu bar:** fold finished agents, pause pop-ups, let the Mac sleep.
 - **While you are away:** the Mac stays awake as long as an agent works, and you are reminded every five minutes of one that waits for you.
 - **Wheel at the bottom:** how much of your Claude plan is used.
 

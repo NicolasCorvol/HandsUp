@@ -1,3 +1,4 @@
+import AppKit
 import HandsUpCore
 import SwiftUI
 
@@ -13,7 +14,8 @@ struct UsageFooter: View {
 
     var limits: [UsageLimit]
     @Binding var expanded: Bool
-    @AppStorage(PanelController.pausedKey) private var paused = false
+    @ObservedObject var quiet: Quiet
+    @State private var anchor = AnchorBox()
 
     /// The first allowance, unless another one is close to running out.
     private var headline: UsageLimit {
@@ -54,19 +56,38 @@ struct UsageFooter: View {
     }
 
     private var pauseButton: some View {
-        Button { paused.toggle() } label: {
-            // Like a Control Center button: grey when off, violet when on.
-            Image(systemName: "moon.fill").font(.system(size: 10))
-                .foregroundStyle(paused ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
-                .frame(width: 20, height: 20)
-                .background(paused ? AnyShapeStyle(Color.indigo) : AnyShapeStyle(.quaternary), in: Circle())
-            .frame(height: Self.summaryHeight)
-            .contentShape(Rectangle())
+        // A plain button with our own label and a native menu popped up from AppKit: a SwiftUI
+        // `Menu` always draws its own monochrome label (white moon) under ours, whatever the
+        // label's opacity.
+        Button {
+            if let view = anchor.view { PauseMenu.show(from: view, quiet: quiet) }
+        } label: {
+            pauseLabel
         }
         .buttonStyle(.plain)
-        .help(paused ? "Paused: the window no longer opens by itself." : "Pause pop-ups")
+        .help(quiet.pauseHelp)
         .accessibilityLabel("Pause pop-ups")
-        .accessibilityValue(paused ? "On" : "Off")
+        .accessibilityValue(quiet.isPaused ? "On" : "Off")
+        .background(AnchorView(box: anchor))
+    }
+
+    private var pauseLabel: some View {
+        HStack(spacing: 4) {
+            if quiet.isPaused {
+                TimelineView(.periodic(from: .now, by: 30)) { context in
+                    if let label = quiet.pauseLabel(at: context.date) {
+                        Text(label).font(.caption2).monospacedDigit().foregroundStyle(.secondary)
+                    }
+                }
+            }
+            // Like a Control Center button: grey when off, violet when on.
+            Image(systemName: "moon.fill").font(.system(size: 10))
+                .foregroundStyle(quiet.isPaused ? AnyShapeStyle(Color.indigo) : AnyShapeStyle(.secondary))
+                .frame(width: 20, height: 20)
+                .background(quiet.isPaused ? AnyShapeStyle(Color.indigo.opacity(0.18)) : AnyShapeStyle(.quaternary), in: Circle())
+        }
+        .frame(height: Self.summaryHeight)
+        .contentShape(Rectangle())
     }
 
     private func wheel(_ limit: UsageLimit) -> some View {
@@ -101,5 +122,69 @@ struct UsageFooter: View {
 
     private func color(_ percent: Int) -> Color {
         percent >= 95 ? .red : percent >= 80 ? .orange : .accentColor
+    }
+}
+
+/// Holds the AppKit view under the pause button, to anchor the pop-up menu on it.
+final class AnchorBox {
+    weak var view: NSView?
+}
+
+private struct AnchorView: NSViewRepresentable {
+    let box: AnchorBox
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        box.view = view
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        box.view = view
+    }
+}
+
+/// The pause choices as a native menu, so it behaves like the one in the menu bar.
+private enum PauseMenu {
+    private final class Target: NSObject {
+        let action: () -> Void
+
+        init(_ action: @escaping () -> Void) { self.action = action }
+
+        @objc func run() { action() }
+    }
+
+    static func show(from view: NSView, quiet: Quiet) {
+        let menu = NSMenu()
+        var targets: [Target] = []
+        var afterMenu: (() -> Void)?
+
+        func add(_ title: String, _ action: @escaping () -> Void) {
+            let target = Target(action)
+            targets.append(target)
+            let item = NSMenuItem(title: title, action: #selector(Target.run), keyEquivalent: "")
+            item.target = target
+            menu.addItem(item)
+        }
+
+        if quiet.isPaused {
+            add("Resume Pop-ups") { quiet.resume() }
+            menu.addItem(.separator())
+        }
+        add("Pause for 30 Minutes") { quiet.pause(for: 30 * 60) }
+        add("Pause for 1 Hour") { quiet.pause(for: 60 * 60) }
+        add("Pause for 2 Hours") { quiet.pause(for: 2 * 60 * 60) }
+        add("Pause Until 9:00") { quiet.pauseUntilNine() }
+        add("Pause Until…") { afterMenu = { PauseUntilDialog.show(quiet: quiet) } }
+        add("Pause Until I Resume") { quiet.pauseIndefinitely() }
+
+        // popUp runs its own tracking loop; the targets must stay alive until it returns.
+        withExtendedLifetime(targets) {
+            _ = menu.popUp(positioning: nil,
+                           at: NSPoint(x: view.bounds.midX, y: view.bounds.minY - 4),
+                           in: view)
+        }
+        // A dialog can only open once the menu has closed.
+        afterMenu?()
     }
 }
