@@ -114,18 +114,15 @@ sealed class PanelWindow : Window
 
     public void Toggle() { if (tucked) Unfold(); else Tuck(); }
 
+    /// Repliée, la fenêtre le reste : seul l'utilisateur la déplie. Une nouveauté fait clignoter la bande.
     public void AgentsChanged(News news, bool isReminder)
     {
         var isNews = news.Any || isReminder;
         var isLow = !app.Preferences.IsPaused && NewLowAllowance();
-        var party = news.AllDone && SystemParameters.ClientAreaAnimation;
-        if (tucked && !dragging && (isNews || isLow)) Unfold();
-        else
-        {
-            UpdateLayoutAndPlace();
-            // Une nouveauté se voit aussi dans une fenêtre déjà ouverte. Les confettis suffisent à la montrer.
-            if (isNews && !party) Blink();
-        }
+        var party = news.AllDone && !tucked && SystemParameters.ClientAreaAnimation;
+        UpdateLayoutAndPlace();
+        // Les confettis suffisent à montrer la nouveauté.
+        if ((isNews || (isLow && tucked)) && !party) Blink();
         if (!party) return;
         Confetti confetti = null!;
         confetti = new Confetti(() => frame.Children.Remove(confetti)) { Margin = new Thickness(Shadow + Overhang) };
@@ -137,7 +134,7 @@ sealed class PanelWindow : Window
     {
         if (news == null && recap == null) return;
         recap = news;
-        if (news != null && tucked && !dragging && !app.Preferences.IsPaused) Unfold(); else UpdateLayoutAndPlace();
+        UpdateLayoutAndPlace();
     }
 
     bool IsPointed
@@ -386,7 +383,7 @@ sealed class PanelWindow : Window
         root.Children.Add(content);
         if (tucked) return;
         var arrow = edge switch { ScreenEdge.Left => "\uE76B", ScreenEdge.Right => "\uE76C", ScreenEdge.Top => "\uE70E", _ => "\uE70D" };
-        root.Children.Add(Corner(arrow, "Replier", "Replier. La fenêtre revient quand un agent finit ou a besoin de vous.", Tuck, HorizontalAlignment.Left));
+        root.Children.Add(Corner(arrow, "Replier", "Replier. La fenêtre reste repliée jusqu'à ce que vous la dépliiez.", Tuck, HorizontalAlignment.Left));
         root.Children.Add(Corner("\uE711", "Quitter HandsUp", "Quitter HandsUp", app.Shutdown, HorizontalAlignment.Right));
     }
 
@@ -790,8 +787,8 @@ sealed class PanelWindow : Window
         var line = new DockPanel { Height = 30, Margin = new Thickness(10, 0, 9, 0) };
         var paused = app.Preferences.IsPaused;
         var moon = Theme.Button(new Border { Width = 22, Height = 22, Child = Theme.Icon("\uE708", 11, paused ? Theme.White : Theme.Secondary) },
-                                () => { var menu = Theme.Menu(); app.AddPauses(menu); Show(menu); }, paused ? "En pause : reprendre ou changer" : "Mettre en pause les réapparitions", 11, paused ? Theme.Indigo : Theme.Fill);
-        moon.ToolTip = paused ? $"En pause {(app.Preferences.PausedUntil is { } end ? $"jusqu'à {Quiet.Describe(end.LocalDateTime, DateTime.Now)}" : "jusqu'à ce que vous repreniez")} : la fenêtre ne revient plus d'elle-même." : "Mettre en pause les réapparitions";
+                                () => { var menu = Theme.Menu(); app.AddPauses(menu); Show(menu); }, paused ? "En pause : reprendre ou changer" : "Mettre en pause les signaux", 11, paused ? Theme.Indigo : Theme.Fill);
+        moon.ToolTip = paused ? $"En pause {(app.Preferences.PausedUntil is { } end ? $"jusqu'à {Quiet.Describe(end.LocalDateTime, DateTime.Now)}" : "jusqu'à ce que vous repreniez")} : HandsUp ne clignote plus." : "Mettre en pause les signaux";
         moon.VerticalAlignment = VerticalAlignment.Center;
         DockPanel.SetDock(moon, Dock.Right);
         line.Children.Add(moon);

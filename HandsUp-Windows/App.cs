@@ -153,7 +153,7 @@ sealed class App : Application
     }
 
     /// Une entrée par agent qui attend depuis trop longtemps, et une nouvelle chaque fois que le délai
-    /// passe encore. C'est une entrée nouvelle qui ramène la fenêtre.
+    /// passe encore. C'est une entrée nouvelle qui fait clignoter la fenêtre.
     public static HashSet<string> Reminders(List<Agent> agents, DateTimeOffset now) =>
         [.. agents.Where(agent => agent.CallsYou && agent.Since > 0)
             .Select(agent => (agent, Times: (int)((now.ToUnixTimeSeconds() - agent.Since) / ReminderEvery.TotalSeconds)))
@@ -303,7 +303,7 @@ sealed class App : Application
             panel.TakeHotKey() ? "Ctrl+Alt+H" : "Ctrl+Alt+H, déjà pris par un autre programme";
         menu.Add("Plier les agents terminés", FoldFinished);
         menu.Items.Add(new Separator());
-        AddPauses(menu.Add("Pause : ne plus réapparaître" + (Preferences.PausedUntil is { } end ? $" (encore {Quiet.Left(end, DateTimeOffset.Now)})" : ""), check: Preferences.IsPaused));
+        AddPauses(menu.Add("Pause : ne plus clignoter" + (Preferences.PausedUntil is { } end ? $" (encore {Quiet.Left(end, DateTimeOffset.Now)})" : ""), check: Preferences.IsPaused));
         menu.Add("Empêcher la mise en veille pendant le travail", () =>
         {
             Preferences.SleepAllowed = !Preferences.SleepAllowed;
